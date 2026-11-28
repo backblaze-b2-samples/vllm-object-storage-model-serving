@@ -82,7 +82,7 @@ Set values in the Vercel Project and environment. Never put values in
 | `VLLM_DTYPE` | Non-secret configuration | vLLM --dtype; default auto. |
 | `VLLM_MAX_MODEL_LEN` | Non-secret configuration | vLLM --max-model-len; default 2048. |
 | `VLLM_STARTUP_TIMEOUT_SECONDS` | Non-secret configuration | readiness wait; default 600. |
-| `VLLM_CPU_KVCACHE_SPACE` | Non-secret configuration | GiB of CPU KV cache inside the container; default 1. |
+| `VLLM_CPU_KVCACHE_SPACE` | Non-secret configuration | GiB of CPU KV cache inside the container; default 0.5. |
 | `ENABLE_DOCS`, `ALLOWED_KEY_PREFIX` | Non-secret configuration | Set `ENABLE_DOCS=false` in production. `ALLOWED_KEY_PREFIX=models/` confines key operations when the bucket is shared. |
 | `MAX_FILE_SIZE` | Optional configuration | Uploads go directly to B2 (presigned PUT), so the platform's Function payload limit no longer applies — leave at the default or set your own cap. |
 | `WARM_LIST_CACHE_ON_STARTUP=false` | Recommended on this platform | Avoid an expensive full B2 scan on each cold start. |

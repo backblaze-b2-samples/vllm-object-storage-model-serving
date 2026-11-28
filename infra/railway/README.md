@@ -76,7 +76,7 @@ them in a config file, commit, issue, PR, terminal transcript, or screenshot.
 | API | `VLLM_DTYPE` | Non-secret configuration | vLLM --dtype; default auto. |
 | API | `VLLM_MAX_MODEL_LEN` | Non-secret configuration | vLLM --max-model-len; default 2048. |
 | API | `VLLM_STARTUP_TIMEOUT_SECONDS` | Non-secret configuration | readiness wait; default 600. |
-| API | `VLLM_CPU_KVCACHE_SPACE` | Non-secret configuration | GiB of CPU KV cache inside the container; default 1. |
+| API | `VLLM_CPU_KVCACHE_SPACE` | Non-secret configuration | GiB of CPU KV cache inside the container; default 0.5. |
 | API | `ENABLE_DOCS`, `ALLOWED_KEY_PREFIX` | Non-secret configuration | Set `ENABLE_DOCS=false` in production. `ALLOWED_KEY_PREFIX=models/` confines key operations when the bucket is shared. |
 | API | `API_CORS_ORIGINS`, `API_CORS_ORIGIN_REGEX` | Non-secret service configuration | Set the exact web origin per environment; never a broad production origin to cover rotating previews. |
 | API | rate and size settings | Non-secret service configuration | `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_WRITE_PER_MINUTE`, `MAX_FILE_SIZE`. |

@@ -332,7 +332,7 @@ it on localhost or a private network.
 - [b2-model-training-reference-architectures](https://github.com/backblaze-b2-samples/b2-model-training-reference-architectures):
   training data streaming, checkpointing and model registration on B2; this
   sample covers the serving end of that lifecycle.
-- [hf-cache-sync](https://github.com/backblaze-b2-samples/hf-cache-sync):
+- [hf-cache-sync](https://github.com/backblaze-labs/hf-cache-sync):
   syncs a local Hugging Face cache with B2, a complement for tools that read
   from the cache rather than from `s3://`.
 

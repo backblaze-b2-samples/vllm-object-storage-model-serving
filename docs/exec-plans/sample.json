@@ -51,7 +51,7 @@
     { "name": "VLLM_DTYPE", "required": false, "secret": false, "note": "vLLM --dtype; default auto" },
     { "name": "VLLM_MAX_MODEL_LEN", "required": false, "secret": false, "note": "vLLM --max-model-len; default 2048" },
     { "name": "VLLM_STARTUP_TIMEOUT_SECONDS", "required": false, "secret": false, "note": "readiness wait; default 600" },
-    { "name": "VLLM_CPU_KVCACHE_SPACE", "required": false, "secret": false, "note": "GiB of CPU KV cache inside the container; default 1" },
+    { "name": "VLLM_CPU_KVCACHE_SPACE", "required": false, "secret": false, "note": "GiB of CPU KV cache inside the container; default 0.5" },
     { "name": "HF_TOKEN", "required": false, "secret": true, "note": "only for gated or private Hugging Face sources at publish time" }
   ],
   "attribution_token": "b2ai-vllm-model-serving",
