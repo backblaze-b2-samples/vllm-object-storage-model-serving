@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { Upload } from "lucide-react";
+import { Server } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { LastPromptCard } from "@/components/dashboard/last-prompt-card";
 import { StatsCards } from "@/components/dashboard/stats-cards";
-import { RecentUploadsTable } from "@/components/dashboard/recent-uploads-table";
-import { UploadChart } from "@/components/dashboard/upload-chart";
+import { RevisionsTable } from "@/components/revisions/revisions-table";
 
 export default function DashboardPage() {
   return (
@@ -13,23 +14,28 @@ export default function DashboardPage() {
         <div>
           <h1 className="page-title">Dashboard</h1>
           <p className="text-sm text-muted-foreground mt-1.5">
-            Overview of your Backblaze B2 storage activity.
+            Pinned model revisions on Backblaze B2 and the vLLM server streaming them.
           </p>
         </div>
         <Button asChild size="sm" className="h-8">
-          <Link href="/upload">
-            <Upload className="h-3.5 w-3.5" />
-            Upload files
+          <Link href="/serving">
+            <Server className="h-3.5 w-3.5" />
+            Open Serving
           </Link>
         </Button>
       </div>
       <StatsCards />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="animate-fade-in-up stagger-3">
-          <UploadChart />
-        </div>
+      <div className="grid gap-6 lg:grid-cols-[1fr_24rem]">
+        <Card className="animate-fade-in-up stagger-3 min-w-0">
+          <CardHeader className="border-b border-border py-4 px-5">
+            <CardTitle className="card-title">Recent revisions</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <RevisionsTable limit={5} />
+          </CardContent>
+        </Card>
         <div className="animate-fade-in-up stagger-4">
-          <RecentUploadsTable />
+          <LastPromptCard />
         </div>
       </div>
     </div>

@@ -28,4 +28,12 @@ export const qk = {
   stats: () => [...qk.all, "stats"] as const,
   uploadActivity: (days?: number) => [...qk.all, "stats", "activity", days ?? 7] as const,
   health: () => [...qk.all, "health"] as const,
+  library: (model?: string, revision?: string) => [...qk.all, "library", model, revision] as const,
+  models: () => [...qk.all, "models"] as const,
+  publishJob: () => [...qk.all, "publish-jobs"] as const,
+  revisions: (model?: string) => [...qk.all, "revisions", model] as const,
+  revisionDetail: () => [...qk.all, "revisions", "detail"] as const,
+  serving: () => [...qk.all, "serving"] as const,
+  servingLogs: (tail?: number) => [...qk.all, "serving", "logs", tail ?? 200] as const,
+  serverSettings: () => [...qk.all, "settings", "server"] as const,
 };

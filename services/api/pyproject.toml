@@ -28,4 +28,7 @@ quote-style = "double"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["live: opt-in tests that can contact a real external service"]
+markers = [
+    "live: opt-in tests that can contact a real external service",
+    "selftest: live end-to-end serving test (real B2, Docker, vLLM image); run with make test",
+]

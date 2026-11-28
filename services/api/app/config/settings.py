@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     # app-config.ts, so this is the backend's declaration of the same slug:
     # keep it equal to the package name, and derive identifiers from it rather
     # than writing a second name a rename sweep has to know about.
-    app_slug: str = "vibe-coding-starter-kit"
+    app_slug: str = "vllm-object-storage-model-serving"
 
     api_port: int = 8000
     # Interactive API docs (/docs, /redoc, /openapi.json). On by default for
@@ -55,12 +55,10 @@ class Settings(BaseSettings):
     # listing each one. NEVER ship this to production.
     api_cors_origin_regex: str = ""
 
-    # Upload limits
+    # Size ceiling for the bucket explorer's on-demand checksum detail
+    # (GET /files-by-key/detail buffers the object in memory). Model weights
+    # above it are verified through the revision manifest instead.
     max_file_size: int = 100 * 1024 * 1024  # 100MB
-    # TTL for the presigned PUT the browser uploads directly to B2 with. Long
-    # enough for a big file on a slow link, short enough that a leaked URL is a
-    # narrow, single-key, single-size window.
-    presign_upload_expiry_seconds: int = 900  # 15 minutes
 
     # Optional confinement for key-addressed reads/deletes. Empty by default so
     # the by-key routes accept any key shape (they deliberately support nested
@@ -101,6 +99,37 @@ class Settings(BaseSettings):
     # normal user action into an API restart that drops in-flight requests.
     download_count_file: str = ".data/download_count.json"
 
+    # --- Model storage and serving ---------------------------------------
+    # Optional read-only serving key. The vLLM container receives ONLY this
+    # key; when unset it falls back to the upload key (doctor warns).
+    b2_read_application_key_id: str = ""
+    b2_read_application_key: str = ""
+    # Root of every <model>/<revision>/ prefix this app writes.
+    models_root: str = "models/"
+    # docker: the pinned linux/arm64 CPU image (validated path).
+    # host: `vllm serve` from PATH on a Linux CUDA host (vLLM picks the GPU).
+    serving_runtime: str = "docker"
+    vllm_image: str = "vllm-object-storage-model-serving/vllm-cpu:0.34.0"
+    vllm_port: int = 8001
+    vllm_container_name: str = "vllm-object-storage-model-serving"
+    vllm_dtype: str = "auto"
+    vllm_max_model_len: int = 2048
+    vllm_startup_timeout_seconds: float = 600.0
+    # GiB of CPU KV cache (fractions allowed), passed to vLLM as
+    # --kv-cache-memory-bytes. vLLM's own VLLM_CPU_KVCACHE_SPACE is whole GiB
+    # only, and 1 GiB does not fit next to the engine in a 4 GiB Docker VM
+    # (trial: 0.95 GiB free). A 2048-token SmolLM2 sequence needs ~50 MB.
+    vllm_cpu_kvcache_space: float = 0.5
+    # Pinned engine versions, reported by GET /settings/server and recorded in
+    # evidence. They match services/vllm/Dockerfile and requirements.txt.
+    vllm_version: str = "0.34.0"
+    streamer_version: str = "0.17.3"
+    # Only for gated or private Hugging Face sources at publish time.
+    hf_token: str = ""
+    # Per-session loader logs and publish staging live under the repo's
+    # .local/ (gitignored), outside the uvicorn --reload watch tree.
+    local_state_dir: str = ".local"
+
     # `extra: ignore` because the repo-root env file is shared: it also carries
     # frontend and script variables, and — after the rename to the standard B2
     # names — an older file still carrying the previous ones. pydantic-settings
@@ -125,6 +154,21 @@ class Settings(BaseSettings):
         edit here rather than an environment variable.
         """
         return f"https://s3.{self.b2_region}.backblazeb2.com"
+
+    @property
+    def local_state_path(self) -> Path:
+        """`local_state_dir` resolved against the repo root (see repo/counter.py)."""
+        p = Path(self.local_state_dir)
+        if p.is_absolute():
+            return p
+        parents = Path(__file__).resolve().parents
+        # config/ -> app/ -> api/ -> services/ -> repo root
+        anchor = parents[4] if len(parents) > 4 else parents[2]
+        return anchor / p
+
+    @property
+    def read_key_configured(self) -> bool:
+        return bool(self.b2_read_application_key_id and self.b2_read_application_key)
 
     @property
     def cors_origins(self) -> list[str]:

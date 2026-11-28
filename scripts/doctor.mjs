@@ -217,8 +217,36 @@ function checkEnv() {
   if (placeholders.length > 0) {
     fail(
       `.env still has placeholder values: ${placeholders.join(", ")}`,
-      "Edit .env and replace placeholders with your real B2 credentials (https://secure.backblaze.com/app_keys.htm?utm_source=github&utm_medium=referral&utm_campaign=ai_artifacts&utm_content=b2ai-oss-start)",
+      "Edit .env and replace placeholders with your real B2 credentials (https://secure.backblaze.com/app_keys.htm?utm_source=github&utm_medium=referral&utm_campaign=ai_artifacts&utm_content=b2ai-vllm-model-serving)",
     );
+  }
+}
+
+// ----- Serving (vLLM) -----
+// Non-fatal: the web shell, publishing and the explorer work without Docker,
+// and the read-only key is a recommendation, not a requirement.
+const DEFAULT_VLLM_IMAGE = "vllm-object-storage-model-serving/vllm-cpu:0.34.0";
+
+function checkServing() {
+  const env = existsSync(ENV_FILE) ? parseEnvFile(ENV_FILE) : {};
+  if (!env.B2_READ_APPLICATION_KEY_ID || !env.B2_READ_APPLICATION_KEY) {
+    warn(
+      "No read-only serving key: vLLM will receive the UPLOAD key (B2_APPLICATION_KEY_ID)",
+      "Create a Read Only application key for the bucket and set B2_READ_APPLICATION_KEY_ID / B2_READ_APPLICATION_KEY in .env",
+    );
+  }
+  const runtime = env.SERVING_RUNTIME || "docker";
+  if (runtime !== "docker") return;
+  if (!tryExec("docker version --format '{{.Server.Version}}'")) {
+    warn(
+      "Docker is not running: serving (SERVING_RUNTIME=docker) cannot start vLLM",
+      "Start Docker Desktop or Colima; on a Linux CUDA host set SERVING_RUNTIME=host instead",
+    );
+    return;
+  }
+  const image = env.VLLM_IMAGE || DEFAULT_VLLM_IMAGE;
+  if (!tryExec(`docker image inspect --format '{{.Id}}' ${image}`)) {
+    warn(`The vLLM image ${image} is not built yet`, "Run: `make vllm-image`");
   }
 }
 
@@ -286,6 +314,7 @@ async function main() {
   checkPython();
   checkVenv();
   checkEnv();
+  checkServing();
   await Promise.all(PORTS_TO_CHECK.map(checkPort));
 
   if (failures.length === 0 && warnings.length === 0) {

@@ -1,0 +1,45 @@
+# Pinned fixture revisions for `make demo`, `make trial` and `make test`.
+#
+# Selection (see README "Model revisions and licenses"): every commit of
+# HuggingFaceTB/SmolLM2-135M-Instruct ships the same model.safetensors (LFS
+# sha256 5af571cb...), so A and B differ in config, tokenizer config and model
+# card, not in weights. Switching between them is a revision switch with
+# identical weights. Both declare license apache-2.0 in the model card; the
+# repo ships no separate LICENSE file, so the card (README.md) is published
+# into each prefix as the license text.
+#
+# Weights are never committed; `make publish` downloads them at the pinned
+# commit and uploads them to B2.
+model: smollm2-135m-instruct
+repo_id: HuggingFaceTB/SmolLM2-135M-Instruct
+license: apache-2.0
+weights_identical: true
+revisions:
+  a:
+    commit: 5a33ba103645800d7b3790c4448546c1b73efc71
+    date: "2024-11-05"
+    title: Update config.json
+    files:  # path: [size_bytes, sha256], recorded by make test 2026-11-28
+      README.md: [5341, 5366f8d29207cf59c89496cb6da7f5643e14b07d0e3609b7f16d0a3dc3dcacf1]
+      config.json: [861, 8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a]
+      generation_config.json: [132, 87b916edaaab66b3899b9d0dd0752727dff6666686da0504d89ae0a6e055a013]
+      merges.txt: [466391, 0b54e8aa4e53d5383e2e4bc635a56b43f9647f7b13832d5d9ecd8f82dac4f510]
+      model.safetensors: [269060552, 5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c]
+      special_tokens_map.json: [655, 2b7379f3ae813529281a5c602bc5a11c1d4e0a99107aaa597fe936c1e813ca52]
+      tokenizer.json: [2104556, 9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c]
+      tokenizer_config.json: [3764, a27f638bd2831f5c3dea654a75838930f2b11fbe550c4d4e1d5d7bd07157b2ee]
+      vocab.json: [800662, 82b84012e3add4d01d12ba14442026e49b8cbbaead1f79ecf3d919784f82dc79]
+  b:
+    commit: 12fd25f77366fa6b3b4b768ec3050bf629380bac
+    date: "2025-09-22"
+    title: Update README.md (after the model max length update)
+    files:  # path: [size_bytes, sha256], recorded by make test 2026-11-28
+      README.md: [6772, 4f97533ad95b1b2fea15fbc075c01b94578ebdd7c8138888fa43fa3abd530dc4]
+      config.json: [861, 8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a]
+      generation_config.json: [132, 87b916edaaab66b3899b9d0dd0752727dff6666686da0504d89ae0a6e055a013]
+      merges.txt: [466391, 0b54e8aa4e53d5383e2e4bc635a56b43f9647f7b13832d5d9ecd8f82dac4f510]
+      model.safetensors: [269060552, 5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c]
+      special_tokens_map.json: [655, 2b7379f3ae813529281a5c602bc5a11c1d4e0a99107aaa597fe936c1e813ca52]
+      tokenizer.json: [2104556, 9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c]
+      tokenizer_config.json: [3764, 4ec77d44f62efeb38d7e044a1db318f6a939438425312dfa333b8382dbad98df]
+      vocab.json: [800662, 82b84012e3add4d01d12ba14442026e49b8cbbaead1f79ecf3d919784f82dc79]

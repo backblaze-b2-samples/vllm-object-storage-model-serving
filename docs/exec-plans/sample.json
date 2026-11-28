@@ -1,85 +1,59 @@
 {
   "$schema": "../../scripts/gen/sample.schema.json",
   "schema_version": 1,
-  "name": "Vibe Coding Starter Kit",
-  "slug": "vibe-coding-starter-kit",
-  "package_scope": "@vibe-coding-starter-kit",
-  "purpose": "A well-engineered full-stack foundation — dashboard, drag-and-drop upload and a file browser — with Backblaze B2 storage already wired in, so builders skip the boilerplate loop.",
-  "tagline": "Stop wiring boilerplate and start building.",
-  "primary_entity": { "schema": "FileMetadata", "singular": "file", "plural": "files" },
+  "name": "vLLM Object Storage Model Serving",
+  "slug": "vllm-object-storage-model-serving",
+  "package_scope": "@vllm-object-storage-model-serving",
+  "purpose": "Publish an open model at an exact source commit to Backblaze B2 with a SHA-256 manifest, serve it with real vLLM streaming the weights from the B2 prefix through Run:ai Model Streamer, and switch the served revision by changing the prefix and restarting.",
+  "tagline": "Serve pinned model revisions with vLLM straight from Backblaze B2.",
+  "primary_entity": { "schema": "RevisionDetail", "singular": "model revision", "plural": "model revisions" },
   "features": [
-    {
-      "title": "File Upload",
-      "route": "/upload",
-      "doc": "docs/features/file-upload.md",
-      "summary": "drag-and-drop upload with real-time progress",
-      "workflow_heading": "Upload Files"
-    },
-    {
-      "title": "File Browser",
-      "route": "/files",
-      "doc": "docs/features/file-browser.md",
-      "summary": "list, preview, download, delete files",
-      "workflow_heading": "Browse and Manage Files"
-    },
-    {
-      "title": "Dashboard",
-      "route": "/",
-      "doc": "docs/features/dashboard.md",
-      "summary": "stats cards, upload chart, recent uploads",
-      "workflow_heading": "View Dashboard"
-    },
-    {
-      "title": "Metadata Extraction",
-      "route": null,
-      "doc": "docs/features/metadata-extraction.md",
-      "summary": "image dimensions, EXIF, PDF info, checksums"
-    },
-    {
-      "title": "Settings",
-      "route": "/settings",
-      "doc": "docs/features/settings.md",
-      "summary": "theme plus labelled demo preference fields",
-      "workflow_heading": "Change Preferences"
-    }
+    { "title": "Model Publishing", "route": "/revisions", "doc": "docs/features/model-publishing.md", "summary": "inspect, publish, verify and delete pinned model revisions", "workflow_heading": "Publish a Model Revision" },
+    { "title": "Model Serving", "route": "/serving", "doc": "docs/features/model-serving.md", "summary": "start vLLM from a B2 prefix and switch revisions by restart", "workflow_heading": "Serve and Switch Revisions" },
+    { "title": "Prompt Playground", "route": "/serving", "doc": "docs/features/prompt-playground.md", "summary": "prompt the OpenAI-compatible API and see which revision answered", "workflow_heading": "Send a Prompt" },
+    { "title": "Library", "route": "/library", "doc": "docs/features/library.md", "summary": "models, revisions, files and manifests under the models root", "workflow_heading": "Browse the Library" },
+    { "title": "Bucket Explorer", "route": "/files", "doc": "docs/features/file-browser.md", "summary": "browse, preview, download and delete any object in the bucket", "workflow_heading": "Browse the Bucket" },
+    { "title": "Dashboard", "route": "/", "doc": "docs/features/dashboard.md", "summary": "models, revisions, stored bytes and serving state", "workflow_heading": "View Dashboard" },
+    { "title": "Settings", "route": "/settings", "doc": "docs/features/settings.md", "summary": "theme, prompt defaults and read-only server config", "workflow_heading": "Change Preferences" }
   ],
   "b2_surface": [
-    { "operation": "put_object", "why": "store an uploaded object" },
-    { "operation": "presigned PUT", "why": "the browser uploads bytes directly to B2, bypassing the Function payload cap" },
-    { "operation": "list_objects_v2", "why": "the shared full-bucket listing behind the file list and the stats cards" },
-    { "operation": "head_object", "why": "cheap per-key metadata, and the /health connectivity probe" },
-    { "operation": "get_object", "why": "re-read bytes to recompute rich metadata on demand" },
-    { "operation": "presigned GET", "why": "download and inline preview URLs" },
-    { "operation": "delete_object", "why": "remove an object" }
+    { "operation": "upload_file / put_object", "why": "store model files and the revision manifest" },
+    { "operation": "head_object", "why": "check uploaded file sizes, and the /health probe" },
+    { "operation": "get_object", "why": "read manifests and re-read files to verify sha256" },
+    { "operation": "list_objects_v2", "why": "discover models and revisions, and back the Library and bucket explorer" },
+    { "operation": "presigned GET", "why": "download a single file from the Library or explorer" },
+    { "operation": "delete_object / delete_objects", "why": "delete one revision prefix, and explorer deletes" },
+    { "operation": "GetObject range reads (Run:ai Model Streamer)", "why": "vLLM streams the weights and reads config and tokenizer straight from the selected prefix" }
   ],
-  "b2_key_prefix": "uploads/",
+  "b2_key_prefix": "models/",
   "stack": {
     "web": "Next.js 16, React 19, Tailwind v4, shadcn/ui, TanStack Query, Recharts",
-    "api": "FastAPI, Python 3.12+, boto3, Pydantic v2, Pillow, pypdf",
+    "api": "FastAPI, Python 3.12+, boto3, Pydantic v2, huggingface_hub, httpx; serving: vLLM 0.34.0 (CPU container), Run:ai Model Streamer 0.17.3, PyTorch",
     "storage": "Backblaze B2 (S3-compatible API)",
     "package_manager": "pnpm workspaces"
   },
-  "deployment_targets": ["vercel", "railway"],
+  "deployment_targets": [],
   "env_vars": [
-    { "name": "B2_APPLICATION_KEY_ID", "required": true, "secret": true, "note": "B2 application key ID (**keyID** in the B2 console)" },
-    { "name": "B2_APPLICATION_KEY", "required": true, "secret": true, "note": "B2 application key (**applicationKey**) — shown once at creation" },
+    { "name": "B2_APPLICATION_KEY_ID", "required": true, "secret": true, "note": "B2 application key ID (**keyID** in the B2 console); the upload key used to publish" },
+    { "name": "B2_APPLICATION_KEY", "required": true, "secret": true, "note": "B2 application key (**applicationKey**), shown once at creation; the upload key" },
     { "name": "B2_BUCKET_NAME", "required": true, "secret": false, "note": "bucket unique name (**Bucket Unique Name** in the B2 console)" },
-    { "name": "B2_REGION", "required": true, "secret": false, "note": "the region inside the bucket's **Endpoint** (`s3.<region>.backblazeb2.com`); the S3 endpoint is derived from it" },
+    { "name": "B2_REGION", "required": true, "secret": false, "note": "the region inside the bucket's **Endpoint** (`s3.<region>.backblazeb2.com`); the S3 endpoint and AWS_ENDPOINT_URL are derived from it" },
     { "name": "B2_PUBLIC_URL_BASE", "required": false, "secret": false, "note": "public object base URL, when the bucket is public" },
-    { "name": "NEXT_PUBLIC_API_URL", "required": false, "secret": false, "note": "separate-origin deploys only; Next.js inlines it at build time" }
+    { "name": "B2_READ_APPLICATION_KEY_ID", "required": false, "secret": true, "note": "read-only serving key ID passed to vLLM; falls back to the upload key" },
+    { "name": "B2_READ_APPLICATION_KEY", "required": false, "secret": true, "note": "read-only serving key passed to vLLM" },
+    { "name": "NEXT_PUBLIC_API_URL", "required": false, "secret": false, "note": "separate-origin API only; Next.js inlines it at build time" },
+    { "name": "MODELS_ROOT", "required": false, "secret": false, "note": "root of the model/revision prefixes; default models/" },
+    { "name": "SERVING_RUNTIME", "required": false, "secret": false, "note": "docker (CPU container, default) or host (vllm serve on PATH, the CUDA path)" },
+    { "name": "VLLM_IMAGE", "required": false, "secret": false, "note": "vLLM CPU image tag built by make vllm-image" },
+    { "name": "VLLM_PORT", "required": false, "secret": false, "note": "host port of the vLLM OpenAI-compatible API; default 8001" },
+    { "name": "VLLM_CONTAINER_NAME", "required": false, "secret": false, "note": "name of the single vLLM container" },
+    { "name": "VLLM_DTYPE", "required": false, "secret": false, "note": "vLLM --dtype; default auto" },
+    { "name": "VLLM_MAX_MODEL_LEN", "required": false, "secret": false, "note": "vLLM --max-model-len; default 2048" },
+    { "name": "VLLM_STARTUP_TIMEOUT_SECONDS", "required": false, "secret": false, "note": "readiness wait; default 600" },
+    { "name": "VLLM_CPU_KVCACHE_SPACE", "required": false, "secret": false, "note": "GiB of CPU KV cache inside the container; default 1" },
+    { "name": "HF_TOKEN", "required": false, "secret": true, "note": "only for gated or private Hugging Face sources at publish time" }
   ],
-  "attribution_token": "b2ai-oss-start",
-  "repo": { "org": "backblaze-b2-samples", "name": "vibe-coding-starter-kit" },
-  "screenshots": [
-    {
-      "path": "docs/images/b2-starterkit-dashboard1.png",
-      "alt": "Dashboard view showing stat cards, upload activity chart, and recent uploads table",
-      "caption": "**Dashboard** — stats, upload activity, and recent uploads at a glance:"
-    },
-    {
-      "path": "docs/images/b2-starterkit-fileview2.png",
-      "alt": "File browser view showing a tree of files with hover actions",
-      "caption": "**File browser** — tree view with preview, download, and delete:"
-    }
-  ]
+  "attribution_token": "b2ai-vllm-model-serving",
+  "repo": { "org": "backblaze-b2-samples", "name": "vllm-object-storage-model-serving" },
+  "screenshots": []
 }

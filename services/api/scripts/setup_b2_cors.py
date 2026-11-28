@@ -57,7 +57,7 @@ def _client():
         region_name=settings.b2_region,
         aws_access_key_id=settings.b2_application_key_id,
         aws_secret_access_key=settings.b2_application_key,
-        config=Config(signature_version="s3v4", user_agent_extra="b2ai-oss-start"),
+        config=Config(signature_version="s3v4", user_agent_extra="b2ai-vllm-model-serving"),
     )
 
 
@@ -101,7 +101,7 @@ def main() -> int:
     our_rule = {
         "ID": RULE_ID,
         "AllowedOrigins": args.origin,
-        "AllowedMethods": ["GET", "PUT", "HEAD"],
+        "AllowedMethods": ["GET", "HEAD"],  # downloads only; this sample has no browser upload
         "AllowedHeaders": ["content-type", "authorization"],
         "ExposeHeaders": ["etag"],
         "MaxAgeSeconds": 3600,

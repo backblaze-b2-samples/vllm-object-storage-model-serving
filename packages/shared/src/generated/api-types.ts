@@ -20,6 +20,25 @@ export interface DeleteFileResponse {
   key: string;
 }
 
+export interface DeleteRevisionResult {
+  deleted_keys: string[];
+}
+
+/**
+ * Typed JSON body for every error response. The shape mirrors FastAPI's
+ * `HTTPException` default (`{"detail": ...}`) so the frontend api-client
+ * can read `.detail` uniformly for every error status, whether the failure
+ * was a deliberate `HTTPException` or an uncaught exception converted to a
+ * 500 by the catch-all middleware. `code` is a stable machine-readable
+ * reason (e.g. `manifest_exists`, `not_ready`) set by the app's own
+ * errors; it is absent on framework errors.
+ */
+export interface ErrorResponse {
+  /** Stable error code. */
+  code?: string | null;
+  detail?: string;
+}
+
 /** One stored object as the file list and the by-key metadata route see it. */
 export interface FileMetadata {
   content_type: string;
@@ -37,58 +56,19 @@ export interface FileMetadata {
   url: string | null;
 }
 
-/** Rich metadata recomputed on demand by re-reading the stored object. */
+/**
+ * Checksums recomputed on demand by re-reading a stored object
+ * (size-capped).
+ */
 export interface FileMetadataDetail {
-  /** Audio/video: bits per second. */
-  bitrate: number | null;
-  /** Audio/video: codec name. */
-  codec: string | null;
-  /** Audio/video: duration in seconds. */
-  duration_seconds: number | null;
-  /**
-   * Image-specific: EXIF tags, values stringified. Null for non-images or
-   * when no EXIF block was present.
-   */
-  exif: Record<string, string> | null;
   extension: string;
   filename: string;
-  /** Image-specific: pixel height. Null for non-images. */
-  image_height: number | null;
-  /** Image-specific: pixel width. Null for non-images. */
-  image_width: number | null;
   md5: string;
-  /**
-   * Set when a format-specific extractor was skipped or failed (e.g. an
-   * image above Pillow's decompression-bomb limit). The core fields are
-   * always exact, so the UI shows this instead of silently dropping the
-   * Image / PDF section.
-   */
-  metadata_warning: string | null;
   mime_type: string;
-  /** PDF-specific: author. */
-  pdf_author: string | null;
-  /** PDF-specific: page count. Null for non-PDFs. */
-  pdf_pages: number | null;
-  /** PDF-specific: title. */
-  pdf_title: string | null;
   sha256: string;
   size_bytes: number;
   size_human: string;
   uploaded_at: string;
-}
-
-/** The stored object as `POST /upload/verify` reports it back. */
-export interface FileUploadResponse {
-  content_type: string;
-  filename: string;
-  key: string;
-  /** Rich metadata, when extraction succeeded for this type. */
-  metadata: FileMetadataDetail | null;
-  size_bytes: number;
-  size_human: string;
-  uploaded_at: string;
-  /** Public object URL when the bucket is public, else null. */
-  url: string | null;
 }
 
 /** A short-lived presigned GET for downloading or previewing one object. */
@@ -105,40 +85,220 @@ export interface HTTPValidationError {
 }
 
 /**
- * Liveness plus B2 reachability. The route answers HTTP 200 even when B2
- * is unreachable, so a caller must read `b2_connected` rather than
- * trusting the status code.
+ * Liveness plus B2 reachability and the serving runtime's state. The route
+ * answers HTTP 200 even when B2 is unreachable, so a caller must read
+ * `b2_connected` rather than trusting the status code.
  */
 export interface HealthStatus {
   /** True when the bucket answered a cheap head request. */
   b2_connected: boolean;
+  /** True when the Docker CLI answered (needed by SERVING_RUNTIME=docker). */
+  docker_available: boolean;
+  /** stopped | starting | ready | failed: the vLLM serving session. */
+  serving_state: string;
   /** "healthy" when B2 answered, else "degraded". */
   status: string;
 }
 
-/** What the browser declares before uploading directly to B2. */
-export interface PresignUploadRequest {
-  content_type: string;
-  filename: string;
+export interface LibraryEntry {
+  key: string;
+  kind: string;
+  last_modified: string;
+  model: string;
+  path: string;
+  revision: string;
   size_bytes: number;
 }
 
-/**
- * A short-lived presigned PUT the browser uploads to, plus the exact
- * headers it must send. `Content-Length` and `content-type` are signed
- * into the URL, so B2 rejects a body of any other size or type.
- */
-export interface PresignUploadResponse {
-  content_type: string;
-  expires_in: number;
-  /**
-   * Signed into the URL, so the browser must send them verbatim — B2
-   * answers a mismatch with 403.
-   */
-  headers: Record<string, string>;
-  key: string;
-  method: string;
-  url: string;
+/** ``b2-manifest.json``, written LAST into a revision prefix. */
+export interface Manifest {
+  files: ManifestFile[];
+  license: ManifestLicense;
+  model: string;
+  prefix: string;
+  published_at: string;
+  publisher: ManifestPublisher;
+  schema_version: number;
+  source: ManifestSource;
+  total_bytes: number;
+}
+
+export interface ManifestFile {
+  path: string;
+  sha256: string;
+  size_bytes: number;
+}
+
+export interface ManifestLicense {
+  files: string[];
+  /** SPDX-style id from the model card. */
+  id: string | null;
+}
+
+export interface ManifestPublisher {
+  app: string;
+  user_agent: string;
+}
+
+export interface ManifestSource {
+  repo_id: string;
+  /** The full 40-hex source commit. */
+  revision: string;
+  type: string;
+}
+
+export interface ModelSummary {
+  model: string;
+  repo_id: string | null;
+  revision_count: number;
+  total_bytes: number;
+}
+
+export interface PromptRequest {
+  max_tokens?: number;
+  prompt: string;
+  temperature?: number;
+}
+
+export interface PromptResult {
+  completion_tokens: number;
+  finish_reason: string | null;
+  latency_ms: number;
+  loaded_root: string;
+  model: string;
+  prompt_tokens: number;
+  revision: string;
+  served_model_name: string;
+  source_revision: string | null;
+  text: string;
+}
+
+export interface PublishJob {
+  bytes_done: number;
+  bytes_total: number;
+  error: string | null;
+  files_done: number;
+  files_total: number;
+  finished_at: string | null;
+  job_id: string;
+  model: string;
+  revision: string;
+  started_at: string;
+  state: string;
+}
+
+export interface PublishRequest {
+  /** Replace an existing manifest. */
+  force?: boolean;
+  /** Defaults to a slug of the repo id. */
+  model?: string | null;
+  repo_id: string;
+  revision: string;
+}
+
+export interface RevisionDetail {
+  /** True only when b2-manifest.json exists in the prefix. */
+  complete: boolean;
+  file_count: number;
+  files: RevisionFile[];
+  is_serving: boolean;
+  license: string | null;
+  manifest: Manifest | null;
+  model: string;
+  prefix: string;
+  published_at: string | null;
+  repo_id: string | null;
+  revision: string;
+  s3_uri: string;
+  total_bytes: number;
+}
+
+export interface RevisionFile {
+  path: string;
+  sha256: string | null;
+  size_bytes: number;
+}
+
+export interface RevisionSummary {
+  /** True only when b2-manifest.json exists in the prefix. */
+  complete: boolean;
+  file_count: number;
+  is_serving: boolean;
+  license: string | null;
+  model: string;
+  prefix: string;
+  published_at: string | null;
+  repo_id: string | null;
+  revision: string;
+  s3_uri: string;
+  total_bytes: number;
+}
+
+export interface ServeRequest {
+  model: string;
+  revision: string;
+}
+
+export interface ServerConfig {
+  attribution_token: string;
+  models_root: string;
+  read_key_configured: boolean;
+  serving_runtime: string;
+  streamer_version: string;
+  vllm_image: string;
+  vllm_port: number;
+  vllm_version: string;
+}
+
+export interface ServingLogs {
+  lines: string[];
+  session_id: string | null;
+}
+
+export interface ServingStatus {
+  error: string | null;
+  image: string | null;
+  /** The `root` vLLM reports in /v1/models for the served model. */
+  loaded_root: string | null;
+  model: string | null;
+  ready_at: string | null;
+  revision: string | null;
+  runtime: string;
+  /** The s3:// prefix vLLM was started with. */
+  s3_uri: string | null;
+  served_model_name: string | null;
+  session_id: string | null;
+  /** Source commit recorded in the served revision's manifest. */
+  source_revision: string | null;
+  started_at: string | null;
+  state: string;
+  streamer_version: string | null;
+  vllm_version: string | null;
+}
+
+export interface SourceFile {
+  included: boolean;
+  path: string;
+  size_bytes: number;
+}
+
+export interface SourceInspectRequest {
+  repo_id: string;
+  /** A commit (preferred) or a branch. */
+  revision: string;
+}
+
+export interface SourceInspection {
+  files: SourceFile[];
+  has_config: boolean;
+  has_tokenizer: boolean;
+  has_weights: boolean;
+  license: string | null;
+  publishable: boolean;
+  reasons: string[];
+  repo_id: string;
+  /** The resolved 40-hex commit. */
+  revision: string;
 }
 
 /** Aggregate bucket figures behind the dashboard stat cards. */
@@ -158,7 +318,16 @@ export interface ValidationError {
   type: string;
 }
 
-/** Sent after the direct PUT so the API can inspect the stored object. */
-export interface VerifyUploadRequest {
-  key: string;
+export interface VerifyFile {
+  actual_sha256: string | null;
+  expected_sha256: string;
+  match: boolean;
+  path: string;
+  size_actual: number | null;
+  size_expected: number;
+}
+
+export interface VerifyResult {
+  files: VerifyFile[];
+  match: boolean;
 }

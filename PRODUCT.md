@@ -2,20 +2,23 @@
 
 ## Users
 
-AI coding agents and "vibe coders" (developers who lean on AI to move fast) who clone
-this kit as the foundation for a new full-stack app. Their context: they want to skip
-the boilerplate loop (dashboard, upload, file browser, cloud storage wiring) and go
-straight to building their app's unique features. They read the repo, keep the shared
-scaffolding, and rebrand + rewrite the dashboard for their own use case.
+ML platform and inference engineers who run vLLM and want versioned model
+storage they control. Their context: weights sit on local disks or behind a
+model hub, so knowing exactly which revision a server loaded, and switching it,
+means copying files onto every host by hand. AI coding agents that read this
+repo to adapt the pattern are the second audience.
 
 ## Product Purpose
 
-An engineering-grade full-stack starter kit (Next.js 16 + React 19 + Tailwind v4 +
-shadcn/ui frontend, FastAPI backend) with Backblaze B2 cloud storage integrated out of
-the box. It ships a dashboard, drag-and-drop upload, and a file browser so builders
-start from a working app, not a blank page. Success = a builder can clone it, run it,
-rebrand it via one config file, and trust every screen enough to build on top without
-first fixing it.
+Publish an open model at an exact source commit to its own Backblaze B2 prefix
+with a SHA-256 manifest, start real vLLM straight from that prefix with Run:ai
+Model Streamer, prompt it through the OpenAI-compatible API, and switch the
+served revision by changing the prefix and restarting. Success = an engineer can
+run `make demo`, see the revision that answered, verify every file against its
+manifest, and carry the same layout to a CUDA host.
+
+Out of scope: benchmarks, cold-start claims, multi-node serving, training,
+a custom loader, a Hub-compatible mirror service, and authentication.
 
 ## Maturity and Support Boundary
 

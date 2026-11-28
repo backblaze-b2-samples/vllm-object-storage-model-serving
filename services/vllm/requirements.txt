@@ -1,0 +1,7 @@
+# Pins installed on top of the official vLLM CPU image (services/vllm/Dockerfile)
+# and, for the CUDA path, on a Linux GPU host:
+#   pip install vllm==0.34.0 -r services/vllm/requirements.txt
+# The base image already ships these exact versions; installing them again makes
+# the pin explicit and fails the build loudly if the base ever drifts.
+runai-model-streamer==0.17.3
+runai-model-streamer-s3==0.17.3

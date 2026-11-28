@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import re
 from collections import defaultdict
@@ -15,7 +16,6 @@ from app.repo import (
     list_files,
     prewarm_listing,
 )
-from app.service.metadata import extract_metadata
 from app.types import FileMetadata, FileMetadataDetail, UploadStats
 from app.types.formatting import humanize_bytes
 from app.types.stats import DailyUploadCount
@@ -118,12 +118,10 @@ def get_file(key: str) -> FileMetadata:
 
 
 def get_file_detail(key: str) -> FileMetadataDetail:
-    """Recompute rich metadata (checksums, image/PDF fields) for a stored object.
+    """Recompute checksums for a stored object (the explorer's detail panel).
 
-    Extraction is not persisted and (since uploads go directly to B2) no longer
-    runs at upload, so the Files browser would otherwise only ever see the core
-    object fields. This downloads the object on demand and runs
-    `extract_metadata()`.
+    Downloads the object on demand. Model weights above the size ceiling are
+    verified through their revision manifest instead (service/revisions.py).
 
     It buffers the whole object in memory, so we `head` first to reject objects
     above `max_file_size` before downloading. Raises FileKeyError (invalid key),
@@ -140,8 +138,16 @@ def get_file_detail(key: str) -> FileMetadataDetail:
             f"Max size: {humanize_bytes(settings.max_file_size)}"
         )
     data = get_object_bytes(key)
-    return extract_metadata(
-        data, metadata.filename, metadata.content_type, metadata.uploaded_at
+    _, dot, ext = metadata.filename.rpartition(".")
+    return FileMetadataDetail(
+        filename=metadata.filename,
+        size_bytes=len(data),
+        size_human=humanize_bytes(len(data)),
+        mime_type=metadata.content_type,
+        extension=ext.lower() if dot else "",
+        md5=hashlib.md5(data, usedforsecurity=False).hexdigest(),
+        sha256=hashlib.sha256(data).hexdigest(),
+        uploaded_at=metadata.uploaded_at,
     )
 
 

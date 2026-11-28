@@ -1,67 +1,89 @@
 "use client";
 
-import { FileIcon, HardDrive, Upload, Download } from "lucide-react";
+import { Boxes, GitCommit, HardDrive, Server } from "lucide-react";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
-import { LoadingNotice } from "@/components/common/loading-notice";
-import { useFileStats } from "@/lib/queries";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ServingBadge } from "@/components/revisions/serving-badge";
+import { useModels, useServing } from "@/lib/queries";
+import { shortRevision } from "@/lib/revision-format";
+import { humanizeBytes } from "@/lib/utils";
 
+/** Models, revisions and stored bytes (from B2 itself), plus the serving session. */
 export function StatsCards() {
-  const { data: stats, isLoading, error, refetch } = useFileStats();
+  const models = useModels();
+  const serving = useServing();
 
-  // Surface fetch failures inline rather than rendering "0 files / 0 B" —
-  // that lies to the user about the bucket state when really the API is
-  // just unreachable.
-  if (error) {
+  if (models.error) {
     return (
       <Card>
         <CardContent className="p-0">
-          <ErrorState error={error} onRetry={() => refetch()} />
+          <ErrorState error={models.error} onRetry={() => models.refetch()} />
         </CardContent>
       </Card>
     );
   }
 
+  const list = models.data ?? [];
+  const s = serving.data;
   const cards = [
-    { title: "Total Files", value: stats?.total_files ?? 0, icon: FileIcon },
-    { title: "Storage Used", value: stats?.total_size_human ?? "0 B", icon: HardDrive },
-    { title: "Uploads Today", value: stats?.uploads_today ?? 0, icon: Upload },
-    { title: "Total Downloads", value: stats?.total_downloads ?? 0, icon: Download },
+    { title: "Models", value: list.length, icon: Boxes },
+    {
+      title: "Revisions",
+      value: list.reduce((n, m) => n + m.revision_count, 0),
+      icon: GitCommit,
+    },
+    {
+      title: "Stored on B2",
+      value: humanizeBytes(list.reduce((n, m) => n + m.total_bytes, 0)),
+      icon: HardDrive,
+    },
   ];
 
   return (
-    <>
-      {/* Stats need a full bucket listing, which measured ~8s on a 16k-object
-          bucket. Four blank skeleton cards said nothing about that; this states
-          it in words and escalates if the wait keeps going. */}
-      {isLoading && (
-        <LoadingNotice className="mb-3" subject="bucket stats" />
-      )}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {cards.map((card, i) => (
-          <Card
-            key={card.title}
-            className={`card-hover animate-fade-in-up stagger-${i + 1}`}
-          >
-            <CardHeader className="flex flex-row items-center justify-between pt-4 pb-2 px-4 space-y-0">
-              <CardTitle className="text-xs font-semibold text-muted-foreground">
-                {card.title}
-              </CardTitle>
-              <div className="stat-icon-wrap">
-                <card.icon className="h-4 w-4" />
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {cards.map((card, i) => (
+        <Card key={card.title} className={`card-hover animate-fade-in-up stagger-${i + 1}`}>
+          <CardHeader className="flex flex-row items-center justify-between pt-4 pb-2 px-4 space-y-0">
+            <CardTitle className="text-xs font-semibold text-muted-foreground">
+              {card.title}
+            </CardTitle>
+            <div className="stat-icon-wrap">
+              <card.icon className="h-4 w-4" />
+            </div>
+          </CardHeader>
+          <CardContent className="pb-5 px-4">
+            {models.isLoading ? (
+              <Skeleton className="h-8 w-24" />
+            ) : (
+              <div className="stat-value">{card.value}</div>
+            )}
+          </CardContent>
+        </Card>
+      ))}
+      <Card className="card-hover animate-fade-in-up stagger-4">
+        <CardHeader className="flex flex-row items-center justify-between pt-4 pb-2 px-4 space-y-0">
+          <CardTitle className="text-xs font-semibold text-muted-foreground">Serving</CardTitle>
+          <div className="stat-icon-wrap">
+            <Server className="h-4 w-4" />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-1 pb-5 px-4">
+          {serving.isLoading ? (
+            <Skeleton className="h-8 w-24" />
+          ) : (
+            <>
+              <ServingBadge state={s?.state} />
+              <div className="font-mono text-sm">
+                {s?.model && s.state !== "stopped"
+                  ? `${s.model}@${shortRevision(s.revision)}`
+                  : "nothing served"}
               </div>
-            </CardHeader>
-            <CardContent className="pb-5 px-4">
-              {isLoading ? (
-                <Skeleton className="h-8 w-24" />
-              ) : (
-                <div className="stat-value">{card.value}</div>
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </>
+            </>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }

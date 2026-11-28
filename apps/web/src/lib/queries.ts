@@ -9,19 +9,45 @@ import {
 import {
   ApiError,
   deleteFile,
+  deleteRevision,
   getDownloadUrl,
   getFileDetail,
   getFiles,
   getFileStats,
   getHealth,
+  getLibrary,
+  getModels,
   getPreviewUrl,
+  getPublishJob,
+  getRevision,
+  getRevisions,
+  getServerSettings,
+  getServing,
+  getServingLogs,
   getUploadActivity,
+  inspectSource,
+  publishRevision,
+  sendPrompt,
+  startServing,
+  stopServing,
+  verifyRevision,
 } from "@/lib/api-client";
 import type {
   FileMetadata,
   FileMetadataDetail,
   FileUrlResponse,
-} from "@vibe-coding-starter-kit/shared";
+  PromptRequest,
+  PromptResult,
+  PublishJob,
+  PublishRequest,
+  RevisionDetail,
+  ServeRequest,
+  ServingStatus,
+  SourceInspection,
+  SourceInspectRequest,
+  VerifyResult,
+} from "@vllm-object-storage-model-serving/shared";
+import { isPublishJobDone, isTransitionalServingState } from "@/lib/revision-format";
 import { qk } from "@/lib/generated/query-keys";
 
 // Query keys are GENERATED from the API contract (`pnpm gen:api`) and their
@@ -156,6 +182,15 @@ export function useDownloadUrl() {
   });
 }
 
+/** Download URL by key, for lists that hold keys rather than FileMetadata (the Library). */
+export function useDownloadKeyUrl() {
+  const qc = useQueryClient();
+  return useMutation<FileUrlResponse, ApiError, string>({
+    mutationFn: (key) => getDownloadUrl(key),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.stats() }),
+  });
+}
+
 export function useDeleteFile() {
   const qc = useQueryClient();
   return useMutation({
@@ -166,5 +201,148 @@ export function useDeleteFile() {
       dropDeletedFileFromCache(qc, fileKey);
       qc.invalidateQueries({ queryKey: qk.all });
     },
+  });
+}
+
+// ---- Models, revisions, publish jobs ---------------------------------------
+//
+// Path parameters are not part of the generated keys (the generator keys on
+// query parameters), so per-entity keys extend the generated parent key. That
+// keeps the hierarchy: invalidating qk.revisions() reaches every detail too.
+
+export function useModels() {
+  return useQuery({ queryKey: qk.models(), queryFn: getModels });
+}
+
+export function useRevisions(model?: string) {
+  return useQuery({
+    queryKey: qk.revisions(model),
+    queryFn: () => getRevisions(model),
+  });
+}
+
+export function revisionDetailKey(model: string, revision: string) {
+  return [...qk.revisionDetail(), model, revision] as const;
+}
+
+export function useRevision(model: string, revision: string) {
+  return useQuery<RevisionDetail, ApiError>({
+    queryKey: revisionDetailKey(model, revision),
+    queryFn: () => getRevision(model, revision),
+    retry: (count, error) => !error.isNotFound && count < 2,
+  });
+}
+
+export function useInspectSource() {
+  return useMutation<SourceInspection, ApiError, SourceInspectRequest>({
+    mutationFn: inspectSource,
+  });
+}
+
+export function usePublishRevision() {
+  return useMutation<PublishJob, ApiError, PublishRequest>({
+    mutationFn: publishRevision,
+  });
+}
+
+/** Polls a publish job every second until it succeeds or fails. */
+export function usePublishJob(jobId: string | null) {
+  const qc = useQueryClient();
+  return useQuery<PublishJob, ApiError>({
+    queryKey: [...qk.publishJob(), jobId ?? ""],
+    queryFn: async () => {
+      const job = await getPublishJob(jobId as string);
+      if (isPublishJobDone(job.state)) {
+        // A finished job changes what B2 holds: refresh every list built on it.
+        qc.invalidateQueries({ queryKey: qk.revisions() });
+        qc.invalidateQueries({ queryKey: qk.models() });
+        qc.invalidateQueries({ queryKey: [...qk.all, "library"] });
+      }
+      return job;
+    },
+    enabled: !!jobId,
+    refetchInterval: (query) =>
+      query.state.data && isPublishJobDone(query.state.data.state) ? false : 1_000,
+  });
+}
+
+export function useVerifyRevision() {
+  return useMutation<VerifyResult, ApiError, { model: string; revision: string }>({
+    mutationFn: ({ model, revision }) => verifyRevision(model, revision),
+  });
+}
+
+export function useDeleteRevision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ model, revision, confirm }: { model: string; revision: string; confirm: string }) =>
+      deleteRevision(model, revision, confirm),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.all }),
+  });
+}
+
+// ---- Serving -----------------------------------------------------------------
+
+/** Polls fast (2s) while vLLM is starting, slowly (15s) otherwise. */
+export function useServing() {
+  return useQuery<ServingStatus, ApiError>({
+    queryKey: qk.serving(),
+    queryFn: getServing,
+    refetchInterval: (query) =>
+      isTransitionalServingState(query.state.data?.state) ? 2_000 : 15_000,
+  });
+}
+
+function useServingMutation<TVars>(fn: (vars: TVars) => Promise<ServingStatus>) {
+  const qc = useQueryClient();
+  return useMutation<ServingStatus, ApiError, TVars>({
+    mutationFn: fn,
+    onSuccess: (status) => {
+      qc.setQueryData(qk.serving(), status);
+      qc.invalidateQueries({ queryKey: qk.revisions() });
+      qc.invalidateQueries({ queryKey: qk.health() });
+    },
+  });
+}
+
+export function useStartServing() {
+  return useServingMutation<ServeRequest>(startServing);
+}
+
+export function useStopServing() {
+  return useServingMutation<void>(() => stopServing());
+}
+
+export function useServingLogs(tail = 200, { enabled = true }: QueryGate = {}) {
+  const serving = useServing();
+  return useQuery({
+    queryKey: qk.servingLogs(tail),
+    queryFn: () => getServingLogs(tail),
+    enabled,
+    refetchInterval: isTransitionalServingState(serving.data?.state) ? 3_000 : false,
+  });
+}
+
+export function useSendPrompt(onAnswered?: (result: PromptResult) => void) {
+  return useMutation<PromptResult, ApiError, PromptRequest>({
+    mutationFn: sendPrompt,
+    onSuccess: (result) => onAnswered?.(result),
+  });
+}
+
+// ---- Library and server settings -------------------------------------------
+
+export function useLibrary(model?: string, revision?: string) {
+  return useQuery({
+    queryKey: qk.library(model, revision),
+    queryFn: () => getLibrary(model, revision),
+  });
+}
+
+export function useServerSettings() {
+  return useQuery({
+    queryKey: qk.serverSettings(),
+    queryFn: getServerSettings,
+    staleTime: 5 * 60_000,
   });
 }

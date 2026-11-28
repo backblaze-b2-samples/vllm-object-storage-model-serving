@@ -1,16 +1,28 @@
-<!-- last_verified: 2026-08-06 -->
+<!-- last_verified: 2026-11-28 -->
 # Reliability
 
 Reliability expectations and practices for this project.
 
 ## Health Checks
 
-- `GET /health` verifies B2 connectivity and returns `healthy` or `degraded`
-- Health endpoint is always available, even when B2 is down
-- The B2 client bounds connection attempts to 5 seconds, socket reads to 30
-  seconds, and standard retries to 3 total attempts. Normal tests mock this
-  boundary and deny network access; real connectivity is opt-in through
-  `RUN_LIVE_B2_TESTS=1 pnpm test:live:b2`.
+- `GET /health` reports B2 connectivity (`healthy`/`degraded`), the serving state and whether Docker answers; it is always HTTP 200, so read the fields
+- The B2 client bounds connections to 5s, reads to 30s (60s for the read client) and retries to 3 attempts. Normal tests deny network access; real connectivity is opt-in (`RUN_LIVE_B2_TESTS=1 pnpm test:live:b2`, `make test`)
+
+## Manifest-last publishing
+
+- Files are uploaded and size-checked (`head_object`) before `b2-manifest.json` is written; any failure leaves no manifest
+- A prefix without a manifest is "incomplete": the Library flags it, verify and serve refuse it (409)
+- A forced republish deletes the old manifest first, so a half-replaced prefix is never servable
+- Staging files live under `.local/staging/` and are removed on success and failure
+
+## Serving readiness and the loaded-root check
+
+- `ready` requires vLLM `/health` and a `/v1/models` entry whose `root` equals the selected `s3://` URI; a different root stops the server and marks the session `failed`
+- Exit during startup (missing prefix, denied key, out of memory) -> `failed` with the exit code; the loader log is kept
+- Not ready within `VLLM_STARTUP_TIMEOUT_SECONDS` (600) -> container stopped, `failed`
+- One container at a time: start and switch always stop the previous container first. Two heavy ML processes on one machine compete for memory, so run one serving session at a time
+- Transient ranged-read failures are retried per chunk (`RUNAI_STREAMER_S3_TIMEOUT=120`); without it one transient error aborted the whole load in the trial
+- Memory on small Docker VMs: the container gets `--shm-size 1g` (vLLM needs ~160 MiB of shared memory) and a 0.5 GiB KV cache by default (`VLLM_CPU_KVCACHE_SPACE`), which fits a 4 GiB VM; measured model loading used ~1 GiB
 
 ## Error Handling
 
@@ -30,7 +42,7 @@ Reliability expectations and practices for this project.
 
 - Request timing middleware logs duration for every request
 - `/metrics` endpoint exposes basic Prometheus-format counters
-- Upload success/failure counts tracked
+- Per-session loader logs under `.local/serving/<session-id>/vllm.log`
 
 ## Stateful Counters — durability caveats
 
@@ -47,24 +59,18 @@ The download counter and the `/metrics` counters are **in-process, per replica**
 ## Graceful Degradation
 
 - File listing returns empty list (not error) when B2 has no objects
-- Metadata extraction failures don't block upload (return partial metadata)
+- A failed publish job reports its error on the job; B2 stays consistent (no manifest)
+- The serving state survives an API restart: a running container is re-adopted from its labels
 - Frontend shows skeleton states while loading, error states on failure — and, for the bucket-listing waits that can run for seconds, on-screen copy that escalates instead of silent skeletons (`lib/loading-progress.ts`)
-- A full bucket listing (needed by both `/files` and `/files/stats`) is cached, warmed at startup, and served **stale-while-revalidate**: after the first scan, an expired entry is returned immediately while a background thread refreshes it, so a slow or failing B2 list never turns into a user-visible 8-20s wait. `LIST_CACHE_TTL_SECONDS` (default 300) bounds staleness for changes made outside this app; the app's own uploads and deletes invalidate the cache outright. A failed background refresh keeps serving the previous snapshot and is logged
+- A full bucket listing (needed by both `/files` and `/files/stats`) is cached, warmed at startup, and served **stale-while-revalidate**: after the first scan, an expired entry is returned immediately while a background thread refreshes it, so a slow or failing B2 list never turns into a user-visible 8-20s wait. `LIST_CACHE_TTL_SECONDS` (default 300) bounds staleness for changes made outside this app; the app's own writes and deletes invalidate the cache outright. A failed background refresh keeps serving the previous snapshot and is logged
 - `WARM_LIST_CACHE_ON_STARTUP=false` skips the startup scan (offline dev, or when startup must not touch B2)
 
 ## Deployment
 
-- The API contracts check `/health`; it confirms process readiness, but the
-  response is still HTTP 200 when B2 is degraded. Promotion therefore also
-  requires `b2_connected: true` and an affected-flow smoke test.
-- Railway uses a persistent service model; Vercel runs the API as a Function.
-  On Vercel, set `WARM_LIST_CACHE_ON_STARTUP=false` to avoid a cold-start bucket
-  scan. Uploads go directly from the browser to B2 (presigned PUT), so they no
-  longer pass through the Function and Vercel's 4.5 MB payload ceiling does not
-  apply — `MAX_FILE_SIZE` can stay at the 100 MB default. The bucket must allow
-  the deploy origin in its CORS (see infra/vercel/README.md).
-- See [infra/railway/README.md](../infra/railway/README.md) or
-  [infra/vercel/README.md](../infra/vercel/README.md) for the selected
-  platform's versioned configuration, approval, rollback, and cleanup procedure.
-- Environment-specific configuration uses platform variables; no environment
-  values are committed to the repository.
+- Local only: the API on the host, vLLM in one container. The in-process
+  publish jobs and serving state are per API process; a restart forgets jobs
+  (B2 still holds the result) and re-adopts a running container.
+- On a CUDA host (`SERVING_RUNTIME=host`) the vLLM process is a child of the
+  API; restarting the API stops it.
+- Environment-specific configuration uses environment variables; no values are
+  committed.

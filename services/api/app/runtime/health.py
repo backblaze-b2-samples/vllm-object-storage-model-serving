@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.repo import check_connectivity
+from app.service.serving import docker_available, manager
 from app.types import HealthStatus
 
 router = APIRouter()
@@ -14,4 +15,6 @@ def health():
     return HealthStatus(
         status="healthy" if b2_ok else "degraded",
         b2_connected=b2_ok,
+        serving_state=manager().status().state,
+        docker_available=docker_available(),
     )

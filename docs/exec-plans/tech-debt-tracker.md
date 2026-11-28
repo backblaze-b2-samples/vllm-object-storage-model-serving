@@ -1,4 +1,4 @@
-<!-- last_verified: 2026-08-04 -->
+<!-- last_verified: 2026-11-28 -->
 # Tech Debt Tracker
 
 Known tech debt items. Agents update this when they discover or create tech debt.
@@ -7,16 +7,15 @@ Known tech debt items. Agents update this when they discover or create tech debt
 
 | Description | Impact | Proposed Resolution | Priority |
 |---|---|---|---|
+| Run:ai native S3 client sends no app user agent | Weight streaming (the bulk of B2 reads) is not attributed: observed `CRTS3NativeClient/1.3.1 platform/unknown`, while boto3 inside vLLM carries `app/b2ai-vllm-model-serving` | Ask upstream for a user-agent option on the native client, then pass the attribution token | Medium |
+| Publish jobs and serving errors live in API memory | A restarted API forgets job progress and the last failure text (B2 and the running container stay authoritative) | Persist job records under `.local/` or as B2 objects if needed | Low |
+| CUDA path (`SERVING_RUNTIME=host`) not validated by this sample's runs | Only the linux/arm64 CPU container is evidenced | Run `make test` on a Linux CUDA host and record it | Medium |
+| Loading from B2 on a CPU laptop takes minutes (203 s for 270 MB in the trial) | Slow first ready on small hosts | Tune `RUNAI_STREAMER_CONCURRENCY` and the memory limit per host; benchmarks are out of scope here | Low |
 | Download counter & `/metrics` not durable across restart/replicas | Counter resets on redeploy (ephemeral FS); both fragment across replicas | Back the counter with a shared store (Redis/DB); label/aggregate metrics per instance. Relocated to `repo/counter.py` and documented in RELIABILITY.md | Medium |
-| Upload buffers the whole file in memory | ~3× file size RAM per upload; large files strain the server (event loop no longer blocked, but memory unbounded) | Stream to a temp file, or S3 multipart above a size threshold | Medium |
 | `GET /files-by-key/detail` re-downloads the whole object to recompute metadata | Rich metadata for stored files costs a full download + in-memory hash per preview; large objects are slow/expensive and buffer in API memory | Persist `FileMetadataDetail` at upload (S3 user-metadata, mind the ~2KB cap, or a sidecar/object store) and serve it without re-downloading; add a size ceiling above which detail is skipped | Medium |
-| Audio/Video metadata fields declared but never extracted | `duration_seconds`/`codec`/`bitrate` always null; real extraction needs a system dependency (ffmpeg/ffprobe or libmediainfo), not a pip-only lib | Add an audio/video extractor in `service/metadata.py`, or drop the fields from `FileMetadataDetail` | Low |
 | `get_upload_activity` re-materializes `FileMetadata` for every object just to bucket dates | Wasted O(n) CPU per `/files/stats/activity` (scan is cached; materialization is not) | Aggregate from raw listing dicts like `get_upload_stats` does | Low |
 | `GET /files` has no pagination — `/files` shows only the newest 100 objects | An older object is unreachable from the UI. The browser now *states* the truncation (`lib/file-list-limit.ts`) instead of claiming "everything in your bucket", but there is still no way to page or search to an older key | Add cursor pagination to `GET /files` (pass through S3's `ContinuationToken` rather than slicing a full scan) plus "Load more"/search in `FileBrowser` | Medium |
-| Only the tree layout exists on `/files`; the Settings "Default file view" List and Grid options are demo placeholders | Settings offers Tree/List/Grid but only the tree renders; the option is labelled a demo field and persists to localStorage only | Build real List/Grid renderers plus a view switcher on `/files`, then honour the stored `defaultView` and drop the "Demo field" label | Low |
-| `/settings` Profile & preference fields are a labelled demo, not backed by real surfaces | Display name, bio, email-on-upload, quota-warning + threshold, and default view are illustrative placeholders (persist to localStorage, drive nothing) because there is no account system, mailer, quota banner, or activity log. Theme is the only real preference | Build each backing surface (mailer, quota banner, activity log / share links, List/Grid views), then wire the matching field to it — server-side behind a `/preferences` route once auth lands — and drop its "Demo field" label | Low |
-| Frontend has no component/render tests; e2e only checks routing | UI states (loading/error/empty) and the real upload→delete journey are unverified | Add jsdom + @testing-library/react render tests; a fixture-driven upload e2e | Medium |
-| Allowed file types hardcoded in `service/upload.py` | Reuse friction — each new app edits source to change accepted types | Make `ALLOWED_TYPES` / `MIME_EXTENSION_MAP` env-configurable | Low |
+| Frontend has no component/render tests; e2e mocks the API | UI states (loading/error/empty) and the real publish/serve→delete journey are unverified | Add jsdom + @testing-library/react render tests; a fixture-driven upload e2e | Medium |
 | No auth layer or placeholder | Every consumer designs auth from scratch; unclear where it plugs in | Add example middleware (API-key or JWT) + docs for the seam | Low |
 | No `docker-compose.yaml` | Manual venv + dual-process startup slows first run | Add compose with `web` + `api` services and Dockerfiles | Low |
 | No dedicated connection-status banner | Offline only surfaced reactively per failed query | Add a global connectivity banner (route + global error boundaries already exist) | Low |

@@ -1,7 +1,7 @@
 // Single source of truth for app identity. Rename here to rebrand a clone of this starter.
-export const APP_NAME = "Vibe Coding Starter Kit";
+export const APP_NAME = "vLLM Object Storage Model Serving";
 export const APP_DESCRIPTION =
-  "File management dashboard template powered by Backblaze B2";
+  "Publish pinned model revisions to Backblaze B2 and serve them with vLLM straight from the bucket";
 
 /**
  * URL- and storage-safe form of APP_NAME ("My Sample App" -> "my-sample-app").

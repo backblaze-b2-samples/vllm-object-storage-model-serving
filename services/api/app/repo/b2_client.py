@@ -1,5 +1,4 @@
 import functools
-import io
 import mimetypes
 import time
 from datetime import UTC, datetime
@@ -38,22 +37,50 @@ def _public_url(key: str) -> str | None:
     return f"{settings.b2_public_url_base}/{quote(key, safe='/')}"
 
 
-@functools.lru_cache(maxsize=1)
-def get_s3_client():
+# The B2 attribution token. It is the boto3 `user_agent_extra` below and the
+# `AWS_SDK_UA_APP_ID` the vLLM loader receives (service/serving.py); a test
+# asserts both equal this constant.
+ATTRIBUTION_TOKEN = "b2ai-vllm-model-serving"
+
+
+def _build_client(key_id: str, key: str, read_timeout: int = 30):
     return boto3.client(
         "s3",
         endpoint_url=settings.endpoint_url,
         region_name=settings.b2_region,
-        aws_access_key_id=settings.b2_application_key_id,
-        aws_secret_access_key=settings.b2_application_key,
+        aws_access_key_id=key_id,
+        aws_secret_access_key=key,
         config=Config(
             connect_timeout=5,
-            read_timeout=30,
+            read_timeout=read_timeout,
             retries={"mode": "standard", "total_max_attempts": 3},
             signature_version="s3v4",
-            user_agent_extra="b2ai-oss-start",
+            user_agent_extra="b2ai-vllm-model-serving",
         ),
     )
+
+
+@functools.lru_cache(maxsize=1)
+def get_s3_client():
+    """The upload-key client: publish, manifests, deletes, explorer."""
+    return _build_client(settings.b2_application_key_id, settings.b2_application_key)
+
+
+@functools.lru_cache(maxsize=1)
+def get_read_s3_client():
+    """Read-only client for verify and Library reads.
+
+    Uses the serving key when B2_READ_APPLICATION_KEY_ID/KEY are set, so the
+    checksum re-read proves the serving key can see every file; otherwise it
+    is the upload-key client.
+    """
+    if settings.read_key_configured:
+        return _build_client(
+            settings.b2_read_application_key_id,
+            settings.b2_read_application_key,
+            read_timeout=60,
+        )
+    return get_s3_client()
 
 
 # Cache the B2 connectivity result briefly so uptime monitors polling /health
@@ -78,35 +105,6 @@ def check_connectivity() -> bool:
     with _health_lock:
         _health_cache = (time.monotonic(), ok)
     return ok
-
-
-def upload_file(
-    file_data: bytes, key: str, content_type: str
-) -> FileMetadata:
-    """Upload file to B2. Raises RuntimeError on S3 failure."""
-    client = get_s3_client()
-    try:
-        client.put_object(
-            Bucket=settings.b2_bucket_name,
-            Key=key,
-            Body=io.BytesIO(file_data),
-            ContentType=content_type,
-        )
-    except ClientError as e:
-        raise RuntimeError(f"B2 upload failed for '{key}': {e}") from e
-    _invalidate_list_cache()  # new object must show up in listings/stats now
-    folder, filename = _split_key(key)
-    size = len(file_data)
-    return FileMetadata(
-        key=key,
-        filename=filename,
-        folder=folder,
-        size_bytes=size,
-        size_human=humanize_bytes(size),
-        content_type=content_type,
-        uploaded_at=datetime.now(UTC),
-        url=_public_url(key),
-    )
 
 
 def _list_all_objects(prefix: str = "") -> list[dict]:

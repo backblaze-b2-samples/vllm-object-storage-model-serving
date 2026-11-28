@@ -1,14 +1,28 @@
 import type {
   DailyUploadCount,
   DeleteFileResponse,
+  DeleteRevisionResult,
   FileMetadata,
   FileMetadataDetail,
-  FileUploadResponse,
   FileUrlResponse,
   HealthStatus,
-  PresignUploadResponse,
+  LibraryEntry,
+  ModelSummary,
+  PromptRequest,
+  PromptResult,
+  PublishJob,
+  PublishRequest,
+  RevisionDetail,
+  RevisionSummary,
+  ServeRequest,
+  ServerConfig,
+  ServingLogs,
+  ServingStatus,
+  SourceInspection,
+  SourceInspectRequest,
   UploadStats,
-} from "@vibe-coding-starter-kit/shared";
+  VerifyResult,
+} from "@vllm-object-storage-model-serving/shared";
 
 import { API_CLIENT_ROUTES } from "./generated/api-routes";
 
@@ -19,8 +33,8 @@ import { API_CLIENT_ROUTES } from "./generated/api-routes";
 // registry moved behind a generator.
 //
 // Everything else in this file is hand-written on purpose — error policy, base
-// URL resolution, the legacy-route fallback, the CORS diagnostics and the XHR
-// upload transport are per-app judgement the contract does not describe. See
+// URL resolution, the legacy-route fallback and the CORS diagnostics are
+// per-app judgement the contract does not describe. See
 // `scripts/gen/api-gen.config.json` (`escapeHatch`).
 export { API_CLIENT_ROUTES };
 
@@ -38,6 +52,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    /** Stable machine-readable reason from the API (e.g. "manifest_exists"). */
+    public readonly code: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -78,32 +94,6 @@ function networkError(): ApiError {
   );
 }
 
-/**
- * Build the status-0 ApiError for a failed browser→B2 PUT.
- *
- * Deliberately not `networkError()`: these bytes never touch the API, so
- * "check the API logs" sends the developer to the one place that looks fine —
- * the presign that produced this URL succeeded and logged a clean 200.
- *
- * On a deployed origin the overwhelmingly likely cause is that the *bucket's*
- * CORS does not allow that origin, so the browser blocks the PUT before it
- * leaves and XHR reports only a contentless `error` event. Local dev rarely
- * trips it because localhost origins are usually already allowed — which is
- * exactly why it first appears immediately after a deploy. Name the cause and
- * the remedy instead of leaving a mystery.
- */
-function storageNetworkError(): ApiError {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return new ApiError("You appear to be offline — check your connection", 0);
-  }
-  return new ApiError(
-    "Couldn't upload to B2 storage. If this app is deployed, the bucket's CORS " +
-      "must allow this origin — run services/api/scripts/setup_b2_cors.py " +
-      "--origin <your origin>.",
-    0,
-  );
-}
-
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -114,8 +104,13 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new ApiError(
-      body.detail || `API error: ${res.status}`,
+      typeof body.detail === "string"
+        ? body.detail
+        : body.detail
+          ? JSON.stringify(body.detail)
+          : `API error: ${res.status}`,
       res.status,
+      typeof body.code === "string" ? body.code : null,
     );
   }
   return res.json();
@@ -258,84 +253,109 @@ export async function deleteFile(key: string) {
   );
 }
 
-/**
- * Upload a file directly to B2 in three steps: presign (the API validates the
- * declared file and signs a short-lived PUT), a direct browser→B2 PUT, then
- * verify (the API inspects the stored object). The bytes never pass through the
- * API, which is what removes Vercel's ~4.5 MB Function payload ceiling.
- *
- * The `(file, onProgress) => FileUploadResponse` signature is unchanged, so the
- * upload queue and progress UI don't care that the transport changed. Progress
- * tracks the browser→B2 leg; when it reaches 100% the queue enters its
- * server-side phase (see `upload-status`) while `verify` runs.
- */
-export async function uploadFile(
-  file: File,
-  onProgress?: (percent: number) => void
-): Promise<FileUploadResponse> {
-  const presign = await apiFetch<PresignUploadResponse>(
-    API_CLIENT_ROUTES.uploadPresign.path,
-    {
-      method: API_CLIENT_ROUTES.uploadPresign.method.toUpperCase(),
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        filename: file.name,
-        content_type: file.type,
-        size_bytes: file.size,
-      }),
-    }
-  );
-
-  await putFileToStorage(presign, file, onProgress);
-
-  return apiFetch<FileUploadResponse>(API_CLIENT_ROUTES.uploadVerify.path, {
-    method: API_CLIENT_ROUTES.uploadVerify.method.toUpperCase(),
+function jsonInit(method: string, body?: unknown): RequestInit {
+  return {
+    method: method.toUpperCase(),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key: presign.key }),
-  });
+    body: body === undefined ? undefined : JSON.stringify(body),
+  };
 }
 
-/**
- * PUT the raw file bytes to the presigned B2 URL. XHR (not fetch) because only
- * XHR exposes upload progress. The signed URL binds the exact size and
- * content-type, so `presign.headers` must be sent verbatim — B2 answers a
- * mismatch with 403.
- */
-function putFileToStorage(
-  presign: PresignUploadResponse,
-  file: File,
-  onProgress?: (percent: number) => void
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
+/** Fill a `{model}/{revision}` template. Both segments are URL-encoded. */
+function revisionPath(
+  path: `${string}{model}/{revision}${string}`,
+  model: string,
+  revision: string,
+): string {
+  return path
+    .replace("{model}", encodeURIComponent(model))
+    .replace("{revision}", encodeURIComponent(revision));
+}
 
-    xhr.upload.addEventListener("progress", (e) => {
-      if (e.lengthComputable && onProgress) {
-        onProgress(Math.round((e.loaded / e.total) * 100));
-      }
-    });
+// ---- Models and revisions ------------------------------------------------
 
-    xhr.addEventListener("load", () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
-      } else {
-        // B2 errors are XML, not JSON — surface a stable message rather than
-        // the raw body (a 403 here means the signed size/type was violated).
-        reject(
-          new ApiError(`Upload to storage failed (${xhr.status})`, xhr.status)
-        );
-      }
-    });
+export async function getModels() {
+  return apiFetch<ModelSummary[]>(API_CLIENT_ROUTES.models.path);
+}
 
-    xhr.addEventListener("error", () => reject(storageNetworkError()));
-    xhr.addEventListener("abort", () =>
-      reject(new ApiError("Upload aborted", 0)),
-    );
+export async function getRevisions(model?: string) {
+  const query = model ? `?${new URLSearchParams({ model })}` : "";
+  return apiFetch<RevisionSummary[]>(`${API_CLIENT_ROUTES.revisions.path}${query}`);
+}
 
-    xhr.open(presign.method.toUpperCase(), presign.url);
-    for (const [name, value] of Object.entries(presign.headers)) {
-      xhr.setRequestHeader(name, value);
-    }
-    xhr.send(file);
-  });
+export async function getRevision(model: string, revision: string) {
+  return apiFetch<RevisionDetail>(
+    revisionPath(API_CLIENT_ROUTES.revisionDetail.path, model, revision),
+  );
+}
+
+export async function inspectSource(body: SourceInspectRequest) {
+  const route = API_CLIENT_ROUTES.sourceInspect;
+  return apiFetch<SourceInspection>(route.path, jsonInit(route.method, body));
+}
+
+export async function publishRevision(body: PublishRequest) {
+  const route = API_CLIENT_ROUTES.revisionPublish;
+  return apiFetch<PublishJob>(route.path, jsonInit(route.method, body));
+}
+
+export async function getPublishJob(jobId: string) {
+  return apiFetch<PublishJob>(
+    API_CLIENT_ROUTES.publishJob.path.replace("{job_id}", encodeURIComponent(jobId)),
+  );
+}
+
+export async function verifyRevision(model: string, revision: string) {
+  const route = API_CLIENT_ROUTES.revisionVerify;
+  return apiFetch<VerifyResult>(
+    revisionPath(route.path, model, revision),
+    jsonInit(route.method),
+  );
+}
+
+export async function deleteRevision(model: string, revision: string, confirm: string) {
+  const route = API_CLIENT_ROUTES.revisionDelete;
+  return apiFetch<DeleteRevisionResult>(
+    `${revisionPath(route.path, model, revision)}?${new URLSearchParams({ confirm })}`,
+    { method: route.method.toUpperCase() },
+  );
+}
+
+// ---- Serving ---------------------------------------------------------------
+
+export async function getServing() {
+  return apiFetch<ServingStatus>(API_CLIENT_ROUTES.serving.path);
+}
+
+export async function startServing(body: ServeRequest) {
+  const route = API_CLIENT_ROUTES.servingStart;
+  return apiFetch<ServingStatus>(route.path, jsonInit(route.method, body));
+}
+
+export async function stopServing() {
+  const route = API_CLIENT_ROUTES.servingStop;
+  return apiFetch<ServingStatus>(route.path, { method: route.method.toUpperCase() });
+}
+
+export async function getServingLogs(tail = 200) {
+  return apiFetch<ServingLogs>(`${API_CLIENT_ROUTES.servingLogs.path}?tail=${tail}`);
+}
+
+export async function sendPrompt(body: PromptRequest) {
+  const route = API_CLIENT_ROUTES.servingCompletion;
+  return apiFetch<PromptResult>(route.path, jsonInit(route.method, body));
+}
+
+// ---- Library and server settings ------------------------------------------
+
+export async function getLibrary(model?: string, revision?: string) {
+  const params = new URLSearchParams();
+  if (model) params.set("model", model);
+  if (revision) params.set("revision", revision);
+  const query = params.size ? `?${params}` : "";
+  return apiFetch<LibraryEntry[]>(`${API_CLIENT_ROUTES.library.path}${query}`);
+}
+
+export async function getServerSettings() {
+  return apiFetch<ServerConfig>(API_CLIENT_ROUTES.serverSettings.path);
 }

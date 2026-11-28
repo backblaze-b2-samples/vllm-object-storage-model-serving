@@ -1,31 +1,39 @@
-<!-- last_verified: 2026-07-30 -->
+<!-- last_verified: 2026-11-28 -->
 # Security
 
-Security principles and implementation for the vibe-coding-starter-kit.
+Security principles and implementation for the vllm-object-storage-model-serving.
 
 ## Trust Boundaries
 
-- **Frontend -> API**: CORS-restricted to configured origins, scoped to `GET/POST/DELETE/OPTIONS`. `allow_credentials` is `False` (no cookie/session auth today); enable it only alongside real auth and a tightened origin allowlist.
-- **API -> B2**: Authenticated via `B2_APPLICATION_KEY_ID` + `B2_APPLICATION_KEY`, signature v4
-- **Client -> B2**: Presigned URLs for download (10-min expiry, `Content-Disposition: attachment`) and for direct upload (short-lived PUT with the size and content-type signed in, so B2 rejects a mismatched body)
+- **Frontend -> API**: CORS-restricted to configured origins, scoped to `GET/POST/DELETE/OPTIONS`; `allow_credentials` is `False`.
+- **API -> B2**: the upload key (`B2_APPLICATION_KEY_ID` + `B2_APPLICATION_KEY`), signature v4. Only the control API and CLI hold it.
+- **API -> vLLM container**: only the serving key crosses, as environment values. See [Two keys](#two-keys).
+- **vLLM -> B2**: the serving key, through Run:ai Model Streamer and boto3 inside the container.
+- **API -> Hugging Face Hub**: public repos at a pinned commit; `HF_TOKEN` only when set (gated or private sources).
+- **Client -> B2**: presigned GET URLs for single-file downloads (10-min expiry, `Content-Disposition: attachment`). There is no browser upload path.
+
+## Two keys
+
+- **Upload key** (`B2_APPLICATION_KEY_ID`/`B2_APPLICATION_KEY`): Read and Write on the bucket. Publishes revisions, writes manifests, deletes revision prefixes, backs the bucket explorer.
+- **Serving key** (`B2_READ_APPLICATION_KEY_ID`/`B2_READ_APPLICATION_KEY`): create it Read Only, scoped to the same bucket (optionally to the `models/` prefix). It is the only credential the vLLM process receives, mapped to `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`. Verify re-reads files with it too, so a passing verify proves the serving key can read every file.
+- When the serving key is unset, serving falls back to the upload key; `pnpm run doctor` warns and the Settings page shows "upload key (set a read-only key)". Use the fallback only for a local trial.
+
+## Secrets never in argv or logs
+
+- `docker run` receives `-e AWS_SECRET_ACCESS_KEY` (the **name**); the value lives only in the environment of the docker CLI child process, so it never appears in `ps`, shell history or `docker inspect` argv. `tests/test_serving_env.py` asserts no key value reaches argv.
+- Loader logs are redacted before they are written to `.local/serving/<session-id>/vllm.log` or served by `GET /serving/logs`: exact credential values, `X-Amz-Signature`/`X-Amz-Credential` parameters and `aws_*_key` assignments are replaced (`tests/test_log_redaction.py`).
+- Trial and self-test evidence (`.local/trial/`, `.local/selftest/`) never record credentials; the user-agent probe runs with dummy credentials and never logs the `Authorization` header.
 
 ## Authentication & Multi-Tenancy
 
-- **No auth by design.** The file API (`/files`, `/files-by-key`, `/upload/presign`, `/upload/verify`) is unauthenticated and bucket-wide — any client can list, download, delete, and (via presign) upload objects. Acceptable for a single-tenant demo; the rate limiter guards the open endpoints.
-- **Adding auth to a clone does not close this automatically.** A login screen alone leaves an open, cross-user file API. You must both (1) require auth on every file route and (2) scope listings and reads to the caller's own prefixes — skipping either lets one signed-in user read and delete another's files. See the co-located notes in `runtime/files.py` and `service/files.py`.
+- **No auth by design.** This is a local tool: the API (revisions, serving, library, files) is unauthenticated and bucket-wide. Run it on localhost only; the vLLM port binds to `127.0.0.1`.
+- Adding auth to a fork means requiring it on every route **and** scoping listings, revisions and deletes to the caller's own prefixes.
 
-## Upload Validation
+## Model files: safetensors only
 
-Uploads go directly from the browser to B2, so the API validates at two points:
-`/upload/presign` (before any bytes) and `/upload/verify` (after the PUT).
-
-- Filename sanitization: path traversal, null bytes, unsafe chars stripped; the API mints the object key (`uploads/{sanitised}`), so the client never chooses it
-- MIME/extension consistency check against the allowlist (at presign)
-- Size enforcement: the declared size is signed into the presigned PUT as `Content-Length`, so B2 rejects a body of any other size with `403`; the API refuses to presign a size above the 100MB default
-- Content-type allowlist (images, PDFs, text, archives, audio/video), also signed into the PUT. **SVG is excluded** — it can embed `<script>` that executes when served from a public bucket URL (stored XSS). Re-add only with server-side sanitization.
-- **Magic-byte signature check** (at verify): a `Range` GET fetches the leading bytes and confirms they match the declared type, so a script payload can't masquerade as `image/png`; a mismatch deletes the object. Text-like types (plain/CSV/JSON) have no signature and skip this check.
-- Empty file rejection (at presign)
-- The `/upload/presign` endpoint hands out short-lived, single-key, size- and type-bound B2 write URLs. Like the rest of the API it is unauthenticated, and it is guarded by the write rate limiter.
+- Only top-level `*.safetensors` weights (plus the safetensors index), config, tokenizer, license and model-card files are published. `*.bin`, `*.pt`, `*.pth`, `*.ckpt`, `*.gguf`, `*.pkl`, `*.h5` and nested folders are never downloaded or uploaded, so no pickle-capable format reaches the bucket or the loader.
+- Publishing requires a declared license in the model card; the card (and any `LICENSE*` file) is stored in the prefix.
+- Every published file has a SHA-256 in the manifest; **Verify checksums** re-reads the bytes from B2 and compares.
 
 ## Rate Limiting
 
@@ -34,14 +42,17 @@ Uploads go directly from the browser to B2, so the API validates at two points:
 
 ## File Key Validation
 
-- Empty keys rejected
-- Path traversal patterns rejected (`../`, `%2e%2e`, backslashes, null bytes)
-- Optional prefix confinement: set `ALLOWED_KEY_PREFIX` (e.g. `uploads/`) to restrict key-addressed reads/deletes when the bucket is shared with other workloads. Empty by default — the by-key routes otherwise accept arbitrary folder and reserved-word keys by design.
+- Explorer keys: empty keys and traversal patterns rejected (`../`, `%2e%2e`, backslashes, null bytes); optional `ALLOWED_KEY_PREFIX` confinement.
+- Model keys: built only by `app/types/model_keys.py` from a slug (`^[a-z0-9][a-z0-9.-]{1,62}$`), a 40-hex revision and a safe relative path; `MODELS_ROOT` may not contain `..` (`tests/test_manifest.py`).
+
+## Prefix-scoped deletes
+
+- Deleting a revision requires the 7-character short revision as confirmation, is refused while that revision is starting or served, lists exactly that prefix and deletes only the listed keys (manifest first, so the prefix turns "incomplete" before any weight disappears).
+- The self-test writes under `selftest/<run-id>/` and deletes only the keys it wrote, then asserts the run prefix is empty.
 
 ## Download Safety
 
-- Presigned URLs force `Content-Disposition: attachment`
-- Prevents inline rendering of user-uploaded content (XSS mitigation)
+- Presigned URLs force `Content-Disposition: attachment` for downloads; previews are signed `inline`.
 
 ## Response Hardening
 
@@ -75,13 +86,11 @@ Uploads go directly from the browser to B2, so the API validates at two points:
 
 ## Deployment Configuration
 
-The [Railway](../infra/railway/README.md) and
-[Vercel](../infra/vercel/README.md) delivery contracts are the canonical
-locations for production variable classification and environment access rules.
-In particular, `B2_APPLICATION_KEY_ID` and `B2_APPLICATION_KEY` are secrets; the web
-service's `NEXT_PUBLIC_API_URL` is intentionally public build-time
-configuration and must never contain a credential. Keep production variables,
-logs, and metrics restricted to authorized operators.
+This sample ships no deployment target (serving needs Docker or a GPU host).
+On a CUDA host, keep the same rules: the serving process gets only the
+read-only key, and the API, vLLM port and logs stay on a private network.
+`NEXT_PUBLIC_API_URL` is public build-time configuration and must never contain
+a credential.
 
 ## Agent Security Rules
 

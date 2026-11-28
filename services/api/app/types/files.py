@@ -26,7 +26,7 @@ class FileMetadata(ResponseModel):
 
 
 class FileMetadataDetail(ResponseModel):
-    """Rich metadata recomputed on demand by re-reading the stored object."""
+    """Checksums recomputed on demand by re-reading a stored object (size-capped)."""
 
     filename: str
     size_bytes: int
@@ -36,38 +36,6 @@ class FileMetadataDetail(ResponseModel):
     md5: str
     sha256: str
     uploaded_at: datetime
-    metadata_warning: str | None = Field(
-        default=None,
-        description=(
-            "Set when a format-specific extractor was skipped or failed (e.g. "
-            "an image above Pillow's decompression-bomb limit). The core "
-            "fields are always exact, so the UI shows this instead of "
-            "silently dropping the Image / PDF section."
-        ),
-    )
-    image_width: int | None = Field(
-        default=None, description="Image-specific: pixel width. Null for non-images."
-    )
-    image_height: int | None = Field(
-        default=None, description="Image-specific: pixel height. Null for non-images."
-    )
-    exif: dict[str, str] | None = Field(
-        default=None,
-        description=(
-            "Image-specific: EXIF tags, values stringified. Null for "
-            "non-images or when no EXIF block was present."
-        ),
-    )
-    pdf_pages: int | None = Field(
-        default=None, description="PDF-specific: page count. Null for non-PDFs."
-    )
-    pdf_author: str | None = Field(default=None, description="PDF-specific: author.")
-    pdf_title: str | None = Field(default=None, description="PDF-specific: title.")
-    duration_seconds: float | None = Field(
-        default=None, description="Audio/video: duration in seconds."
-    )
-    codec: str | None = Field(default=None, description="Audio/video: codec name.")
-    bitrate: int | None = Field(default=None, description="Audio/video: bits per second.")
 
 
 class FileUrlResponse(ResponseModel):

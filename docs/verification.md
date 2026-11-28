@@ -1,4 +1,4 @@
-<!-- last_verified: 2026-09-09 -->
+<!-- last_verified: 2026-11-28 -->
 # Verification
 
 What each gate actually checks, and how to recover when one fails. Read this
@@ -370,11 +370,47 @@ by `scripts/dev.sh`.
 so no gate in `pnpm verify` typechecks them; type errors there only surface
 when `pnpm test:e2e` runs.
 
+## Live verification
+
+Two live gates exercise the real path (B2, Docker, vLLM). Neither is in
+`pnpm verify` or CI; both need real B2 credentials in the repo-root config file
+created by `pnpm run setup`, a running Docker daemon on a native `linux/arm64`
+host (Apple silicon or Graviton; never x86 emulation) with about 4 GiB of
+memory, and the image from `make vllm-image`. Run them one at a time.
+
+**`make trial`** (compatibility trial, `services/api/cli_trial.py`) records the
+host, Docker and in-image versions (vLLM, PyTorch, streamer), publishes fixture
+A to `MODELS_ROOT` (reused if present), serves it from B2 in a fresh container,
+sends one completion, checks that the loader log names Run:ai Model Streamer
+and the `s3://` URI and that no `*.safetensors` file exists outside
+site-packages in the container, observes the user agents the in-container
+clients send (against `scripts/ua_probe.py` with dummy credentials), and runs
+the negative checks. Output: `.local/trial/<timestamp>/trial.json`.
+
+**`make test`** (`services/api/live_tests/test_selftest_vllm_serving.py`,
+marker `selftest`) sets `MODELS_ROOT=selftest/<run-id>/models/` and asserts:
+
+1. both fixture revisions publish with weights, config and tokenizer; every file
+   re-read from B2 matches its manifest sha256 and size; staging is empty;
+2. revision A serves from B2: `/v1/models` root equals A's `s3://` URI, the
+   manifest prefix and source revision match, the loader log names the streamer
+   and the URI, no weight file is in the container;
+3. a chat completion returns non-empty text from A;
+4. switch to B: root and manifest source revision equal B's, another non-empty
+   completion;
+5. a missing prefix and a denied key each fail startup;
+6. it writes `.local/selftest/<run-id>/evidence.json` (no credentials), deletes
+   only the keys under `selftest/<run-id>/`, and asserts that prefix is empty.
+
+The README "Validation record" summarizes the latest passing runs.
+
 ## When to run
 - After behavior change: run relevant subset
 - Before PR: run `pnpm verify`
 - Before PRs that affect browser flows or live-service behavior: run
   `pnpm verify:full` when the prerequisites above are available
+- After changing serving, publishing, the image or its pins: run `make trial`,
+  then `make test`
 
 ## Continuous Integration
 - `.github/workflows/ci.yml` runs `pnpm check:agent-docs` plus the two halves

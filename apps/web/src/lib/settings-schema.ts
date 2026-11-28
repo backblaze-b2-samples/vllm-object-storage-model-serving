@@ -1,30 +1,29 @@
 import { z } from "zod";
 
+import { MAX_TOKENS_OPTIONS, TEMPERATURE_OPTIONS } from "@/lib/prompt-preferences";
 import { THEME_OPTIONS } from "@/lib/theme-preference";
 
 /**
- * Validation for the Settings form (`components/settings/settings-form.tsx`).
- *
- * Kept outside the component so the rules and their user-facing messages are
- * unit-tested without rendering the form. See `docs/features/settings.md`.
+ * Validation for the Settings form (`components/settings/settings-form.tsx`):
+ * the theme (applied for real by next-themes) and the prompt playground
+ * defaults (stored in this browser). See `docs/features/settings.md`.
  */
 export const settingsSchema = z.object({
-  displayName: z
-    .string()
-    .min(2, "Display name must be at least 2 characters")
-    .max(50),
-  bio: z.string().max(160, "Bio must be 160 characters or fewer").optional(),
   theme: z.enum(THEME_OPTIONS),
-  defaultView: z.enum(["tree", "list", "grid"]),
-  emailOnUpload: z.boolean(),
-  warnNearQuota: z.boolean(),
-  quotaThreshold: z
-    .string()
-    .regex(/^\d+$/, "Must be a number")
-    .refine((v) => {
-      const n = Number(v);
-      return n >= 50 && n <= 95;
-    }, "Must be between 50 and 95"),
+  defaultMaxTokens: z.enum(MAX_TOKENS_OPTIONS),
+  defaultTemperature: z.enum(TEMPERATURE_OPTIONS),
 });
 
 export type SettingsValues = z.infer<typeof settingsSchema>;
+
+/**
+ * Validation for the prompt form on /serving. max_tokens and temperature are
+ * finite option sets, matching the API's PromptRequest literals.
+ */
+export const promptSchema = z.object({
+  prompt: z.string().trim().min(1, "Enter a prompt").max(4000, "4000 characters at most"),
+  max_tokens: z.enum(MAX_TOKENS_OPTIONS),
+  temperature: z.enum(TEMPERATURE_OPTIONS),
+});
+
+export type PromptValues = z.infer<typeof promptSchema>;

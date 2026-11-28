@@ -1,4 +1,4 @@
-name: CI
+name: vllm-object-storage-model-serving CI
 
 # Runs the canonical non-live verification gate documented in AGENTS.md and
 # docs/verification.md. `pnpm verify` = `pnpm check:agent-docs &&

@@ -27,7 +27,8 @@ from app.config import (  # noqa: E402
     REQUIRED_B2_SETTINGS,
     settings,
 )
-from app.runtime import files, health, metrics, ratelimit, upload  # noqa: E402
+from app.runtime import files, health, library, metrics, ratelimit, revisions, serving  # noqa: E402
+from app.runtime.errors import ApiError, api_error_handler  # noqa: E402
 from app.service.files import warm_listing_cache  # noqa: E402
 
 # --- Startup validation ---
@@ -107,11 +108,12 @@ logger = logging.getLogger("api")
 
 # --- App setup ---
 
-API_TITLE = "Vibe Coding Starter Kit API"
+API_TITLE = "vLLM Object Storage Model Serving API"
 API_DESCRIPTION = (
-    "Local API for the Vibe Coding Starter Kit template, providing file upload "
-    "and management backed by Backblaze B2. This contract documents the "
-    "template's local API, not a hosted public endpoint."
+    "Local control API for vLLM Object Storage Model Serving: publishes pinned "
+    "model revisions to Backblaze B2 with SHA-256 manifests, starts vLLM streaming "
+    "the weights from a B2 prefix, and proxies prompts. This contract documents the "
+    "sample's local API, not a hosted public endpoint."
 )
 API_VERSION = "0.1.0"
 
@@ -163,7 +165,11 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization"],
 )
 
+app.add_exception_handler(ApiError, api_error_handler)
+
 app.include_router(health.router, tags=["health"])
-app.include_router(upload.router, tags=["upload"])
+app.include_router(revisions.router, tags=["revisions"])
+app.include_router(serving.router, tags=["serving"])
+app.include_router(library.router, tags=["library"])
 app.include_router(files.router, tags=["files"])
 app.include_router(metrics.router, tags=["metrics"])

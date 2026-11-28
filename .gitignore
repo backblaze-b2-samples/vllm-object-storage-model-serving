@@ -69,3 +69,7 @@ services/api/data/
 
 # Vercel CLI local link state (project IDs, pulled env). Never commit it.
 .vercel
+
+# Written by `next dev` on every start (Next.js agent note); not part of this
+# repo's instruction surface, which is the root AGENTS.md.
+apps/web/AGENTS.md

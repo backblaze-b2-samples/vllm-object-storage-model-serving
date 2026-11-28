@@ -1,4 +1,4 @@
-<!-- last_verified: 2026-09-09 -->
+<!-- last_verified: 2026-11-28 -->
 # Dev Workflows
 
 Engineering workflows for this repo: the command index, the per-task checklists,
@@ -29,11 +29,44 @@ and the release process. Two companion docs carry the reference material:
 - Frontend typecheck: `pnpm typecheck`
 - Frontend lint: `pnpm lint`
 - Backend lint: `pnpm lint:api`
-- E2E: `pnpm test:e2e` (run `pnpm --filter @vibe-coding-starter-kit/web exec playwright install chromium` once first)
+- E2E: `pnpm test:e2e` (run `pnpm --filter @vllm-object-storage-model-serving/web exec playwright install chromium` once first)
 - App verification specs: `pnpm test:verify` (specs in the gitignored `apps/web/e2e/verify/`)
 
 What each gate checks, its prerequisites, and how to recover when one fails:
 [verification.md](verification.md).
+
+## Serving image, Makefile and live checks
+
+The `Makefile` wraps `services/api/cli.py`, which calls the same service layer
+as the API:
+
+| Target | What it does |
+|---|---|
+| `make vllm-image` | Build `services/vllm/Dockerfile` for `linux/arm64` (tag from `VLLM_IMAGE`) |
+| `make trial` | Build the image, then the compatibility trial: publish fixture A, serve it from B2, prompt, user-agent probe, negative checks; writes `.local/trial/<ts>/trial.json` |
+| `make publish`, `make serve`, `make switch`, `make prompt`, `make verify-revision`, `make stop` | One step each, by `FIXTURE=a` / `FIXTURE=b` or `MODEL=... REVISION=...` |
+| `make demo` | Publish fixture A (skipped if present), serve it, one prompt, stop |
+| `make test` | The live end-to-end self-test (see [verification.md](verification.md#live-verification)) |
+| `make verify` | Alias of `pnpm verify` |
+
+Run one vLLM process at a time and `make stop` when done; the container holds
+about 2 GiB while serving the 135M fixture.
+
+## Lockfiles and pins
+
+- `services/api/requirements.txt` (inputs, `>=` only) and
+  `services/api/requirements.lock` (exact Python 3.12 resolution): the API venv,
+  which never contains PyTorch or vLLM. Refresh per
+  [verification.md](verification.md#python-dependency-updates).
+- `services/vllm/Dockerfile` pins the base image by digest
+  (`vllm/vllm-openai-cpu:v0.34.0-arm64@sha256:b520...`) and
+  `services/vllm/requirements.txt` pins `runai-model-streamer` and
+  `runai-model-streamer-s3` to `0.17.3`. Changing either means a new
+  `make trial` and an updated README validation record.
+- `pnpm-lock.yaml`: the web workspace.
+- `fixtures/models.yaml`: the two pinned source commits;
+  `apps/web/src/lib/demo-revisions.ts` mirrors it and `demo-revisions.test.ts`
+  keeps them equal.
 
 ## New Feature
 

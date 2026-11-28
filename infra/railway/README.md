@@ -60,12 +60,21 @@ them in a config file, commit, issue, PR, terminal transcript, or screenshot.
 <!-- gen:begin railway-variables -->
 | Service | Variable names | Classification | Notes |
 | --- | --- | --- | --- |
-| API | `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` | **Secret** | Restrict the B2 key to the intended bucket and least privilege. |
+| API | `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY`, `B2_READ_APPLICATION_KEY_ID`, `B2_READ_APPLICATION_KEY`, `HF_TOKEN` | **Secret** | Restrict the B2 key to the intended bucket and least privilege. |
 | API | `B2_BUCKET_NAME` | Non-secret configuration | bucket unique name (**Bucket Unique Name** in the B2 console). |
-| API | `B2_REGION` | Non-secret configuration | the region inside the bucket's **Endpoint** (`s3.<region>.backblazeb2.com`); the S3 endpoint is derived from it. |
+| API | `B2_REGION` | Non-secret configuration | the region inside the bucket's **Endpoint** (`s3.<region>.backblazeb2.com`); the S3 endpoint and AWS_ENDPOINT_URL are derived from it. |
 | API | `B2_PUBLIC_URL_BASE` | Non-secret configuration | public object base URL, when the bucket is public. |
-| Web | `NEXT_PUBLIC_API_URL` | Public build-time configuration | separate-origin deploys only; Next.js inlines it at build time. |
-| API | `ENABLE_DOCS`, `ALLOWED_KEY_PREFIX` | Non-secret configuration | Set `ENABLE_DOCS=false` in production. `ALLOWED_KEY_PREFIX=uploads/` confines key operations when the bucket is shared. |
+| Web | `NEXT_PUBLIC_API_URL` | Public build-time configuration | separate-origin API only; Next.js inlines it at build time. |
+| API | `MODELS_ROOT` | Non-secret configuration | root of the model/revision prefixes; default models/. |
+| API | `SERVING_RUNTIME` | Non-secret configuration | docker (CPU container, default) or host (vllm serve on PATH, the CUDA path). |
+| API | `VLLM_IMAGE` | Non-secret configuration | vLLM CPU image tag built by make vllm-image. |
+| API | `VLLM_PORT` | Non-secret configuration | host port of the vLLM OpenAI-compatible API; default 8001. |
+| API | `VLLM_CONTAINER_NAME` | Non-secret configuration | name of the single vLLM container. |
+| API | `VLLM_DTYPE` | Non-secret configuration | vLLM --dtype; default auto. |
+| API | `VLLM_MAX_MODEL_LEN` | Non-secret configuration | vLLM --max-model-len; default 2048. |
+| API | `VLLM_STARTUP_TIMEOUT_SECONDS` | Non-secret configuration | readiness wait; default 600. |
+| API | `VLLM_CPU_KVCACHE_SPACE` | Non-secret configuration | GiB of CPU KV cache inside the container; default 1. |
+| API | `ENABLE_DOCS`, `ALLOWED_KEY_PREFIX` | Non-secret configuration | Set `ENABLE_DOCS=false` in production. `ALLOWED_KEY_PREFIX=models/` confines key operations when the bucket is shared. |
 | API | `API_CORS_ORIGINS`, `API_CORS_ORIGIN_REGEX` | Non-secret service configuration | Set the exact web origin per environment; never a broad production origin to cover rotating previews. |
 | API | rate and size settings | Non-secret service configuration | `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_WRITE_PER_MINUTE`, `MAX_FILE_SIZE`. |
 <!-- gen:end railway-variables -->

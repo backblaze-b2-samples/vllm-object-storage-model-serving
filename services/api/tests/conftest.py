@@ -92,3 +92,59 @@ def isolate_download_counter(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "download_count_file", str(counter_path))
     monkeypatch.setattr(counter, "_count", 0)
     yield
+
+
+class FakeRuntime:
+    """In-memory stand-in for the docker/host serving runtime (no subprocess)."""
+
+    name = "docker"
+
+    def __init__(self):
+        self.started: list[dict] = []
+        self.stops = 0
+        self.info = None
+        self.log_lines: list[str] = []
+
+    def available(self):
+        return False
+
+    def start(self, vllm_args, env, labels, session_dir):
+        self.started.append(
+            {"args": list(vllm_args), "env": dict(env), "labels": dict(labels)}
+        )
+        from app.repo.vllm_runtime import ProcessInfo
+
+        self.info = ProcessInfo(running=True, exit_code=None, labels=dict(labels))
+
+    def stop(self):
+        self.stops += 1
+        self.info = None
+
+    def inspect(self):
+        return self.info
+
+    def logs(self, tail):
+        return self.log_lines[-tail:]
+
+    def find_weight_files(self):
+        return []
+
+    def image_digest(self):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def fake_serving(monkeypatch, tmp_path):
+    """Every test gets a fresh ServingManager over FakeRuntime: no Docker calls,
+    and per-session logs go to a temp dir."""
+    from app.config import settings
+    from app.service import publish_jobs, serving
+
+    monkeypatch.setattr(settings, "local_state_dir", str(tmp_path / "local"))
+    runtime = FakeRuntime()
+    mgr = serving.ServingManager()
+    mgr.runtime = runtime
+    monkeypatch.setattr(serving, "_manager", mgr)
+    monkeypatch.setattr(serving, "_docker_cache", (float("inf"), False))
+    publish_jobs._reset()
+    yield mgr

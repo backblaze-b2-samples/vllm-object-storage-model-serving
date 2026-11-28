@@ -1,45 +1,84 @@
-<!-- last_verified: 2026-08-06 -->
+<!-- last_verified: 2026-11-28 -->
 # Architecture
 
 ## Components
 
 <!-- gen:begin arch-components -->
-A well-engineered full-stack foundation — dashboard, drag-and-drop upload and a file browser — with Backblaze B2 storage already wired in, so builders skip the boilerplate loop.
+Publish an open model at an exact source commit to Backblaze B2 with a SHA-256 manifest, serve it with real vLLM streaming the weights from the B2 prefix through Run:ai Model Streamer, and switch the served revision by changing the prefix and restarting.
 
 - **apps/web/** — Next.js 16, React 19, Tailwind v4, shadcn/ui, TanStack Query, Recharts
-  - File Upload (`/upload`) — drag-and-drop upload with real-time progress
-  - File Browser (`/files`) — list, preview, download, delete files
-  - Dashboard (`/`) — stats cards, upload chart, recent uploads
-  - Settings (`/settings`) — theme plus labelled demo preference fields
-- **services/api/** — FastAPI, Python 3.12+, boto3, Pydantic v2, Pillow, pypdf
+  - Model Publishing (`/revisions`) — inspect, publish, verify and delete pinned model revisions
+  - Model Serving (`/serving`) — start vLLM from a B2 prefix and switch revisions by restart
+  - Prompt Playground (`/serving`) — prompt the OpenAI-compatible API and see which revision answered
+  - Library (`/library`) — models, revisions, files and manifests under the models root
+  - Bucket Explorer (`/files`) — browse, preview, download and delete any object in the bucket
+  - Dashboard (`/`) — models, revisions, stored bytes and serving state
+  - Settings (`/settings`) — theme, prompt defaults and read-only server config
+- **services/api/** — FastAPI, Python 3.12+, boto3, Pydantic v2, huggingface_hub, httpx; serving: vLLM 0.34.0 (CPU container), Run:ai Model Streamer 0.17.3, PyTorch
   - REST API for every operation the frontend consumes, exported to `docs/api/openapi.json`
   - Backblaze B2 (S3-compatible API) access isolated in the `repo/` layer
-  - Metadata Extraction — image dimensions, EXIF, PDF info, checksums
   - Structured JSON logging with request tracing, plus `/health` and Prometheus `/metrics`
 - **packages/shared/** — TypeScript types generated from the API contract by `pnpm gen:api`, consumed by `apps/web/` as a workspace dependency (pnpm workspaces)
 <!-- gen:end arch-components -->
+
+## Moving parts
+
+```
+ browser ──> apps/web (Next.js :3000)
+                 │ REST (generated client)
+                 ▼
+            services/api (FastAPI :8000, host)          services/api/cli.py (Makefile)
+              │  holds the UPLOAD key                        │ same service layer
+              ├── boto3 ──> Backblaze B2 (S3 API) <──────────┘
+              │             models/<model>/<40-hex commit>/...  b2-manifest.json (last)
+              ├── huggingface_hub ──> Hugging Face Hub (publish only, pinned commit)
+              ├── docker CLI ──> vLLM container (services/vllm, linux/arm64 CPU)
+              │                    vllm serve s3://bucket/models/<model>/<commit>/
+              │                    --load-format runai_streamer
+              │                    receives only the SERVING key as AWS_* env
+              │                    └── Run:ai Model Streamer ──> B2 range GETs
+              └── httpx ──> vLLM OpenAI API (127.0.0.1:VLLM_PORT)
+```
+
+- **Control API** (`services/api`) runs on the host. It is the only component
+  holding the upload key: it publishes revisions, writes manifests, verifies
+  checksums, starts and stops vLLM, and proxies prompts.
+- **vLLM server** is a pinned `linux/arm64` CPU image
+  (`vllm/vllm-openai-cpu:v0.34.0-arm64` by digest, vLLM 0.34.0, PyTorch
+  2.14.0+cpu, `runai-model-streamer[s3]==0.17.3`). It has no weight volume and no
+  Hugging Face cache (`HF_HUB_OFFLINE=1`); every byte of the model streams from
+  the selected B2 prefix. One container at a time.
+- **CLI** (`services/api/cli.py`, driven by the `Makefile`) calls the same
+  service functions as the API. The serving session is shared through the
+  container's labels, so a revision started by `make serve` shows up in the UI.
+- `SERVING_RUNTIME=host` swaps the container for `vllm serve` on the host
+  `PATH` (the CUDA path); see `app/repo/vllm_runtime.py`.
 
 ## Backend Layering
 
 The API follows a strict layered architecture:
 
 ```
-types/     Pydantic models — no logic, no imports from other layers
+types/     Pydantic models and pure key rules (model_keys.py) — no I/O
   |
 config/    Settings (pydantic-settings) — depends only on types
   |
-repo/      Data access (boto3 B2 client) — no business logic
+repo/      Every external client: boto3 (b2_client, model_store), huggingface_hub
+  |        (hf_source), the docker CLI / host process (vllm_runtime, docker_probe),
+  |        httpx to vLLM (vllm_client)
+service/   Business logic — publish safety sequence, serving state machine, library
   |
-service/   Business logic — calls repo, returns types
-  |
-runtime/   FastAPI routes — calls service, never repo directly
+runtime/   FastAPI routes — translate service errors to HTTP, never call repo directly
 ```
+
+PyTorch and vLLM never enter the API venv: they live only in the vLLM image (or
+the CUDA host install), so `pnpm test:api` stays fast and torch-free.
 
 ### Layering Rules
 
 1. Dependencies flow downward only: `types` -> `config` -> `repo` -> `service` -> `runtime`
 2. No backward imports (e.g., service must not import from runtime)
-3. `boto3` only allowed in `repo/` layer
+3. `boto3` only allowed in `repo/` layer; `huggingface_hub`, `httpx` and subprocess calls also live there
 4. All boundary data uses Pydantic models (no raw dicts across layers)
 5. Authored Python files under `services/api/app/` stay under 300 lines
 
@@ -62,34 +101,24 @@ services/api/
 
 ## Boundary Invariants
 
-- **No external SDK leakage**: `boto3` is only imported in `app/repo/`. All other layers interact with B2 through the repo interface.
-- **No raw dicts at boundaries**: All data crossing layer boundaries uses typed Pydantic models.
-- **No cross-layer mutable state**: Configuration is read-only after init, and no mutable state is shared *between* layers. Intra-layer caches/counters (the listing cache in `repo/list_cache.py`, the B2 connectivity cache in `repo/b2_client.py`, the download counter in `repo/counter.py`, the rate-limit and metrics state in `runtime/`) are module-local and guarded by a `threading.Lock`. The listing cache also owns the only background thread in the app: a stale entry is served immediately while that thread re-scans (stale-while-revalidate), and `main.lifespan` warms it once at startup so no user pays for the cold full-bucket scan.
-- **Validated inputs**: All HTTP inputs validated by FastAPI/Pydantic. File keys reject empty and path-traversal patterns; optional prefix confinement via `ALLOWED_KEY_PREFIX` (off by default).
+- **No external SDK leakage**: `boto3`, `huggingface_hub` and the docker CLI are only used in `app/repo/`.
+- **Keys cannot escape their prefix**: every model key is built by `app/types/model_keys.py` from a validated slug (`^[a-z0-9][a-z0-9.-]{1,62}$`), a 40-hex revision and a safe relative path. Deletes list exactly one revision prefix and delete only those keys.
+- **Manifest last**: a prefix is servable only when `b2-manifest.json` exists, and publish writes it after every upload and size check (see [Model Publishing](docs/features/model-publishing.md)).
+- **Loaded revision is checked, not assumed**: serving reports `ready` only when vLLM's `/v1/models` root equals the selected `s3://` URI, which is derived from the manifest's own prefix.
+- **No cross-layer mutable state**: configuration is read-only after init. Intra-layer state (listing cache, connectivity cache, download counter, publish jobs, the serving manager, rate-limit and metrics state) is module-local and lock-guarded. Background threads: the listing-cache refresh, one worker per publish job, and the vLLM readiness wait.
+- **Validated inputs**: all HTTP inputs validated by FastAPI/Pydantic; prompt `max_tokens` and `temperature` are literal option sets.
 
 ## Deployment
 
-- **Local dev** — `pnpm dev` runs both services via `concurrently`
-  - Web: `localhost:3000`
-  - API: `localhost:8000`
-- **Railway** — two services from the same repository: `web` builds from the
-  repository root because it consumes `packages/shared`; `api` builds from
-  `services/api`. Each service's versioned config sits at its own root —
-  `railway.json` and `services/api/railway.json` — the default path Railway
-  discovers, so a one-click template deploy inherits the same build, start, and
-  health behavior with nothing to configure by hand. The human-approved
-  staging/production contract lives in [infra/railway/README.md](infra/railway/README.md).
-- **Vercel** — one project using [Vercel Services](https://vercel.com/docs/services):
-  the `web` (Next.js) and `api` (FastAPI) services build from the same repo and
-  share one origin — the web app at `/`, the API under `/api`. The repo-root
-  `vercel.json` declares both services and routes `/api/*` to the API service;
-  the Vercel-only `services/api/index.py` strips the `/api` prefix so FastAPI
-  keeps its native paths (`/health`, `/files`, …). Uploads go directly from the
-  browser to B2 via a presigned PUT (see
-  [File Upload](docs/features/file-upload.md)), so they bypass the Function's
-  4.5 MB payload ceiling entirely — the bucket must allow the deploy origin in
-  its CORS. A two-separate-Projects alternative and the full delivery contract
-  live in [infra/vercel/README.md](infra/vercel/README.md).
+- **Local** — `pnpm dev` runs web (`localhost:3000`) and the control API
+  (`localhost:8000`); the API starts the vLLM container on `127.0.0.1:VLLM_PORT`
+  (8001). Docker must run natively (`linux/arm64` on Apple silicon or Graviton).
+- **CUDA host** — `SERVING_RUNTIME=host` on a Linux GPU machine with
+  `pip install vllm==0.34.0 -r services/vllm/requirements.txt`; vLLM selects
+  the GPU itself. Documented in the README; not validated by this sample's runs.
+- **No serverless target.** Serving needs Docker or a GPU host, so the kit's
+  Vercel and Railway configs were removed (`deployment_targets` is empty). The
+  `infra/` runbooks are kept as the kit ships them for reference only.
 
 External provisioning and deployment remain explicit user-approved actions.
 
@@ -97,45 +126,63 @@ External provisioning and deployment remain explicit user-approved actions.
 
 <!-- gen:begin arch-data-stores -->
 - **Backblaze B2 (S3-compatible API)** — the only data store; there is no application database
-  - Every object this app writes lives under the `uploads/` key prefix of one bucket
+  - Every object this app writes lives under the `models/` key prefix of one bucket
   - Listing, per-key metadata and presigned URLs all come from the S3 surface below
-  - The primary entity is `FileMetadata`; one file is one object
+  - The primary entity is `RevisionDetail`; one model revision is one object
 <!-- gen:end arch-data-stores -->
 
 ## External Services
 
 <!-- gen:begin arch-external-services -->
 - **Backblaze B2 (S3-compatible API)** — reached only through `services/api/app/repo/`, using:
-  - `put_object` — store an uploaded object
-  - `presigned PUT` — the browser uploads bytes directly to B2, bypassing the Function payload cap
-  - `list_objects_v2` — the shared full-bucket listing behind the file list and the stats cards
-  - `head_object` — cheap per-key metadata, and the /health connectivity probe
-  - `get_object` — re-read bytes to recompute rich metadata on demand
-  - `presigned GET` — download and inline preview URLs
-  - `delete_object` — remove an object
+  - `upload_file / put_object` — store model files and the revision manifest
+  - `head_object` — check uploaded file sizes, and the /health probe
+  - `get_object` — read manifests and re-read files to verify sha256
+  - `list_objects_v2` — discover models and revisions, and back the Library and bucket explorer
+  - `presigned GET` — download a single file from the Library or explorer
+  - `delete_object / delete_objects` — delete one revision prefix, and explorer deletes
+  - `GetObject range reads (Run:ai Model Streamer)` — vLLM streams the weights and reads config and tokenizer straight from the selected prefix
 <!-- gen:end arch-external-services -->
 
 ## Trust Boundaries
 
 See [docs/SECURITY.md](docs/SECURITY.md) for full security documentation.
 
-- **Frontend -> API** — CORS-restricted to configured origins. `CORSMiddleware` is registered LAST in `main.py` (outermost) so it wraps **every** response, including uncaught-exception 500s — otherwise the browser would block error responses and the UI would only see an opaque "network error". See [docs/RELIABILITY.md](docs/RELIABILITY.md#error-handling). A per-IP rate-limit middleware sits inner to CORS; see [docs/SECURITY.md](docs/SECURITY.md#rate-limiting).
-- **API -> B2** — authenticated via application keys, signature v4
-- **Client -> B2** — presigned URLs for download (10-min expiry, forced attachment)
+- **Frontend -> API** — CORS-restricted to configured origins; `CORSMiddleware` is outermost so error responses keep their headers. No authentication: this is a local tool.
+- **API -> B2** — the upload key, signature v4, custom user agent `b2ai-vllm-model-serving`.
+- **API -> vLLM container** — only the serving key crosses, as `AWS_*` environment values passed to `docker run -e NAME` (names in argv, values in the child environment). Loader logs are redacted before they are stored or served.
+- **vLLM -> B2** — the serving key; read-only when `B2_READ_APPLICATION_KEY_ID`/`KEY` are set.
+- **API -> Hugging Face Hub** — public metadata and files at a pinned commit; `HF_TOKEN` only when set.
+- **Client -> B2** — presigned GET URLs for single-file downloads (10-min expiry).
 
 ## Data Flows
 
-- **Upload**: Browser -> `POST /upload/presign` (API validates the declared file + signs a PUT) -> Browser PUTs bytes **directly to B2** -> `POST /upload/verify` (API HEADs + Range-sniffs the stored object) -> response
-- **List**: Browser -> `GET /files` -> service calls repo -> returns file list
-- **Download**: Browser -> `GET /files/{key}/download` -> service validates key -> repo generates presigned URL -> browser downloads
-- **Delete**: Browser -> `DELETE /files/{key}` -> service validates key -> repo deletes from B2
+- **Publish**: `POST /revisions` -> inspect (commit, license, files) -> background job: download to `.local/staging/` -> sha256 -> multipart upload -> `head_object` size check -> `put` `b2-manifest.json` -> remove staging
+- **Serve / switch**: `POST /serving` -> read manifest -> stop the running container -> `docker run` with the loader env -> poll `/health`, then `/v1/models` -> compare `root` with the selected URI -> `ready`
+- **Prompt**: `POST /serving/completions` -> vLLM `/v1/chat/completions` -> answer plus the answering revision
+- **Verify**: `POST /revisions/{model}/{revision}/verify` -> stream each file from B2 (read client) -> compare sha256 and size with the manifest
+- **Library / revisions**: `list_objects_v2` per model prefix + manifests; no database
+
+## User-agent surfaces
+
+| Client | Where | Carries `b2ai-vllm-model-serving` |
+|---|---|---|
+| boto3 upload and read clients | `app/repo/b2_client.py` (`user_agent_extra`) | yes |
+| boto3 inside vLLM (lists the prefix, pulls config and tokenizer) | `AWS_SDK_UA_APP_ID` in the loader env | yes, observed as `app/b2ai-vllm-model-serving` |
+| Run:ai native S3 client (streams the safetensors ranges) | `libstreamers3.so` (AWS CRT) | **no**, observed as `CRTS3NativeClient/1.3.1 platform/unknown` |
+
+The native streamer client exposes no user-agent setting through its documented
+environment variables, so weight streaming is not attributed. This is a recorded
+gap, not a claim of full loader attribution (see the README "User-agent
+coverage").
 
 ## Observability
 
-- Structured JSON logging on all requests with `request_id`
-- Request timing middleware (logs duration per request; also the catch-all that converts uncaught exceptions to a typed JSON 500)
-- `/metrics` endpoint (Prometheus format: request count, latency, upload count)
-- `/health` endpoint (B2 connectivity check)
+- Structured JSON logging on all API requests with `request_id`
+- `/metrics` (Prometheus: request count and latency per route)
+- `/health` (B2 connectivity, serving state, Docker availability)
+- Per-session loader logs under `.local/serving/<session-id>/vllm.log`, served by `GET /serving/logs`
+- Trial and self-test evidence under `.local/trial/` and `.local/selftest/`
 
 ## API Contract
 
@@ -158,6 +205,8 @@ still in step.
 | --- | --- | --- |
 | `DELETE /files-by-key` | `DeleteFileResponse` | `fileByKeyDelete` |
 | `DELETE /files/{key}` | `DeleteFileResponse` | `legacyFileDelete` |
+| `DELETE /revisions/{model}/{revision}` | `DeleteRevisionResult` | `revisionDelete` |
+| `DELETE /serving` | `ServingStatus` | `servingStop` |
 | `GET /files` | `FileMetadata[]` | `files` |
 | `GET /files-by-key/detail` | `FileMetadataDetail` | `fileByKeyDetail` |
 | `GET /files-by-key/download` | `FileUrlResponse` | `fileByKeyDownload` |
@@ -169,9 +218,20 @@ still in step.
 | `GET /files/stats` | `UploadStats` | `fileStats` |
 | `GET /files/stats/activity` | `DailyUploadCount[]` | `uploadActivity` |
 | `GET /health` | `HealthStatus` | `health` |
+| `GET /library` | `LibraryEntry[]` | `library` |
 | `GET /metrics` | — | _server-only_ |
-| `POST /upload/presign` | `PresignUploadResponse` | `uploadPresign` |
-| `POST /upload/verify` | `FileUploadResponse` | `uploadVerify` |
+| `GET /models` | `ModelSummary[]` | `models` |
+| `GET /publish-jobs/{job_id}` | `PublishJob` | `publishJob` |
+| `GET /revisions` | `RevisionSummary[]` | `revisions` |
+| `GET /revisions/{model}/{revision}` | `RevisionDetail` | `revisionDetail` |
+| `GET /serving` | `ServingStatus` | `serving` |
+| `GET /serving/logs` | `ServingLogs` | `servingLogs` |
+| `GET /settings/server` | `ServerConfig` | `serverSettings` |
+| `POST /revisions` | — | `revisionPublish` |
+| `POST /revisions/{model}/{revision}/verify` | `VerifyResult` | `revisionVerify` |
+| `POST /serving` | — | `servingStart` |
+| `POST /serving/completions` | `PromptResult` | `servingCompletion` |
+| `POST /sources/inspect` | `SourceInspection` | `sourceInspect` |
 <!-- gen:end arch-api-contract -->
 
 ## Canonical Files
@@ -198,17 +258,19 @@ Generated — **never hand-edit**; change the source and re-run the command:
 - `packages/shared/src/generated/api-types.ts` — `pnpm gen:api`
 - `apps/web/src/lib/generated/api-routes.ts` — `pnpm gen:api`
 - `apps/web/src/lib/generated/query-keys.ts` — `pnpm gen:api`
-- The marker-delimited regions of this file, `AGENTS.md`, `README.md` and the 2 `infra/` runbooks — `pnpm gen:docs`
+- The marker-delimited regions of this file, `AGENTS.md`, `README.md` and the 0 `infra/` runbooks — `pnpm gen:docs`
 <!-- gen:end arch-canonical-files -->
 
 ## Core Features
 
 <!-- gen:begin arch-core-features -->
-- [File Upload](docs/features/file-upload.md) — drag-and-drop upload with real-time progress
-- [File Browser](docs/features/file-browser.md) — list, preview, download, delete files
-- [Dashboard](docs/features/dashboard.md) — stats cards, upload chart, recent uploads
-- [Metadata Extraction](docs/features/metadata-extraction.md) — image dimensions, EXIF, PDF info, checksums
-- [Settings](docs/features/settings.md) — theme plus labelled demo preference fields
+- [Model Publishing](docs/features/model-publishing.md) — inspect, publish, verify and delete pinned model revisions
+- [Model Serving](docs/features/model-serving.md) — start vLLM from a B2 prefix and switch revisions by restart
+- [Prompt Playground](docs/features/prompt-playground.md) — prompt the OpenAI-compatible API and see which revision answered
+- [Library](docs/features/library.md) — models, revisions, files and manifests under the models root
+- [Bucket Explorer](docs/features/file-browser.md) — browse, preview, download and delete any object in the bucket
+- [Dashboard](docs/features/dashboard.md) — models, revisions, stored bytes and serving state
+- [Settings](docs/features/settings.md) — theme, prompt defaults and read-only server config
 <!-- gen:end arch-core-features -->
 
 ## References
@@ -217,6 +279,4 @@ Generated — **never hand-edit**; change the source and re-run the command:
 - [docs/SECURITY.md](docs/SECURITY.md) — security principles and implementation
 - [docs/RELIABILITY.md](docs/RELIABILITY.md) — reliability expectations
 - [AGENTS.md](AGENTS.md) — architectural invariants and agent instructions
-- [infra/vercel/README.md](infra/vercel/README.md) — Vercel deployment contract
-- [infra/railway/README.md](infra/railway/README.md) — Railway delivery contract
 <!-- gen:end arch-references -->

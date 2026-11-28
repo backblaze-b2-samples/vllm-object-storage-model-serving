@@ -1,4 +1,4 @@
-import type { FileMetadata } from "@vibe-coding-starter-kit/shared";
+import type { FileMetadata } from "@vllm-object-storage-model-serving/shared";
 
 export interface TreeFolder {
   type: "folder";

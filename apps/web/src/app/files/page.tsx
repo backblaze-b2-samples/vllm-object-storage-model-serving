@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Upload } from "lucide-react";
+import { Library } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { FileBrowser } from "@/components/files/file-browser";
@@ -11,14 +11,15 @@ export default function FilesPage() {
         <div className="min-w-0">
           <h1 className="page-title">Files</h1>
           <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
-            Browse and manage your most recent uploads. Click a file to preview
-            it.
+            Every object in the bucket, including ones this app did not write.
+            Click a file to preview it. For published model revisions, the
+            Library groups files by model and revision.
           </p>
         </div>
         <Button asChild size="sm" className="h-8 shrink-0">
-          <Link href="/upload">
-            <Upload aria-hidden="true" className="h-3.5 w-3.5" />
-            Upload files
+          <Link href="/library">
+            <Library aria-hidden="true" className="h-3.5 w-3.5" />
+            Open Library
           </Link>
         </Button>
       </div>
