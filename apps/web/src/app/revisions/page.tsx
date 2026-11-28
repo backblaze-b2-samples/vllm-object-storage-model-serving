@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -33,7 +33,11 @@ export default function RevisionsPage() {
         </div>
         <div className="flex flex-wrap items-start gap-2">
           <PublishDemoButton />
-          <PublishDialog />
+          {/* PublishDialog reads `?publish=1` (useSearchParams), which needs a
+              Suspense boundary on a prerendered page. */}
+          <Suspense>
+            <PublishDialog />
+          </Suspense>
         </div>
       </div>
       <Card className="animate-fade-in-up stagger-2">

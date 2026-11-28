@@ -1337,6 +1337,37 @@
         "title": "SourceInspection",
         "type": "object"
       },
+      "TextPreview": {
+        "description": "The first bytes of a text object (JSON, Markdown, plain text), size-capped.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "text": {
+            "description": "UTF-8 decoded; undecodable bytes are replaced.",
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "True when the object is larger than the cap.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "text",
+          "truncated",
+          "size_bytes"
+        ],
+        "title": "TextPreview",
+        "type": "object"
+      },
       "UploadStats": {
         "description": "Aggregate bucket figures behind the dashboard stat cards.",
         "properties": {
@@ -1762,6 +1793,49 @@
         ]
       }
     },
+    "/files-by-key/text": {
+      "get": {
+        "description": "The first 64 KiB of a text object (JSON, Markdown, plain text) for inline preview.",
+        "operationId": "text_preview_by_key_endpoint_files_by_key_text_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Text Preview By Key Endpoint",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/files/stats": {
       "get": {
         "operationId": "stats_endpoint_files_stats_get",
@@ -2146,6 +2220,32 @@
           }
         },
         "summary": "List Models Endpoint",
+        "tags": [
+          "revisions"
+        ]
+      }
+    },
+    "/publish-jobs": {
+      "get": {
+        "description": "Recent publish jobs of this API process, newest first, so any page can\npick a running publish back up after its dialog closed or the tab reloaded.",
+        "operationId": "list_publish_jobs_endpoint_publish_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PublishJob"
+                  },
+                  "title": "Response List Publish Jobs Endpoint Publish Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Publish Jobs Endpoint",
         "tags": [
           "revisions"
         ]

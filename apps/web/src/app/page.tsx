@@ -1,8 +1,5 @@
-import Link from "next/link";
-import { Server } from "lucide-react";
-
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DashboardActions } from "@/components/dashboard/dashboard-actions";
 import { LastPromptCard } from "@/components/dashboard/last-prompt-card";
 import { StatsCards } from "@/components/dashboard/stats-cards";
 import { RevisionsTable } from "@/components/revisions/revisions-table";
@@ -17,12 +14,7 @@ export default function DashboardPage() {
             Pinned model revisions on Backblaze B2 and the vLLM server streaming them.
           </p>
         </div>
-        <Button asChild size="sm" className="h-8">
-          <Link href="/serving">
-            <Server className="h-3.5 w-3.5" />
-            Open Serving
-          </Link>
-        </Button>
+        <DashboardActions />
       </div>
       <StatsCards />
       <div className="grid gap-6 lg:grid-cols-[1fr_24rem]">

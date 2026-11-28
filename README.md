@@ -131,7 +131,7 @@ of weights.
 pnpm dev
 ```
 
-Web at `localhost:3000`, API at `localhost:8000` (Swagger UI at `/docs`).
+Web at `localhost:3000`, API at `localhost:8000` (Swagger UI at `/docs`). Opening the web on `127.0.0.1:3000` works too: the API's CORS default and Next's `allowedDevOrigins` cover both loopback names.
 `pnpm dev` runs `pnpm run doctor` first. Then: **Model Revisions** ->
 **Publish demo revisions**, open a revision -> **Serve this revision**, and send
 a prompt on **Serving**. Pick revision B there to switch.

@@ -131,3 +131,34 @@ async def test_publish_route_status_codes(client, store, source):
     again = await client.post("/revisions", json={"repo_id": REPO, "revision": COMMIT_A})
     assert again.status_code == 409
     assert again.json()["code"] == "manifest_exists"
+
+
+def test_publish_reports_download_progress_then_resets_for_upload(store, source):
+    events: list[dict] = []
+    inspection, model = publish.check_publishable(PublishRequest(repo_id=REPO, revision=COMMIT_A))
+    publish.publish(inspection, model, progress=lambda **f: events.append(f))
+    total = sum(f.size_bytes for f in inspection.files if f.included)
+    downloads = [e for e in events if "bytes_done" in e and "state" not in e]
+    upload_start = next(i for i, e in enumerate(events) if e.get("state") == "uploading")
+    during_download = [e for e in downloads if events.index(e) < upload_start]
+    # Download progress advances file by file before the upload starts...
+    assert [e["files_done"] for e in during_download] == list(range(1, len(during_download) + 1))
+    assert during_download[-1]["bytes_done"] == total
+    # ...and the upload stage starts its own counters from zero.
+    assert events[upload_start]["files_done"] == 0
+    assert events[upload_start]["bytes_done"] == 0
+
+
+@pytest.mark.asyncio
+async def test_publish_jobs_list_includes_running_and_finished_jobs(client, store, source):
+    import asyncio
+
+    ok = await client.post("/revisions", json={"repo_id": REPO, "revision": COMMIT_A})
+    job_id = ok.json()["job_id"]
+    for _ in range(50):
+        jobs = (await client.get("/publish-jobs")).json()
+        if jobs and jobs[0]["state"] in ("succeeded", "failed"):
+            break
+        await asyncio.sleep(0.05)
+    assert [j["job_id"] for j in jobs] == [job_id]
+    assert jobs[0]["model"] == MODEL and jobs[0]["state"] == "succeeded"

@@ -44,6 +44,21 @@ def _docker(*args: str, env: dict[str, str] | None = None, timeout: int = _DOCKE
     )
 
 
+def merge_timestamped(*streams: str) -> list[str]:
+    """Merge `docker logs --timestamps` streams by time and drop the timestamps.
+
+    Docker writes a fixed-width RFC 3339 timestamp and one space before each
+    line, so the timestamps sort as strings; the sort is stable, so lines that
+    share a timestamp keep their order within a stream.
+    """
+    stamped: list[tuple[str, str]] = []
+    for stream in streams:
+        for line in stream.splitlines():
+            stamp, sep, text = line.partition(" ")
+            stamped.append((stamp, text) if sep else (stamp, ""))
+    return [text for _, text in sorted(stamped, key=lambda item: item[0])]
+
+
 class DockerRuntime:
     name = "docker"
 
@@ -106,11 +121,18 @@ class DockerRuntime:
         )
 
     def logs(self, tail: int) -> list[str]:
+        """The container's last `tail` lines, stdout and stderr in the order written.
+
+        `docker logs` hands the two streams back separately; vLLM writes its
+        INFO lines to stdout and torch warnings plus the streamer's progress bar
+        to stderr, so concatenating them put every stderr line after the last
+        stdout line. `--timestamps` lets the two be merged chronologically.
+        """
         try:
-            result = _docker("logs", "--tail", str(tail), self.container)
+            result = _docker("logs", "--timestamps", "--tail", str(tail), self.container)
         except (OSError, subprocess.SubprocessError):
             return []
-        return (result.stdout + result.stderr).splitlines()
+        return merge_timestamped(result.stdout, result.stderr)[-tail:]
 
     def find_weight_files(self) -> list[str]:
         """Every *.safetensors file on the container's filesystem outside site-packages.

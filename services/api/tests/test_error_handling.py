@@ -91,3 +91,11 @@ def test_traversal_keys_are_rejected():
     validate_key("uploads/file.txt")
     validate_key("photos/2026/vacation.jpg")
     validate_key("readme.md")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin", ["http://localhost:3000", "http://127.0.0.1:3000"])
+async def test_both_loopback_web_origins_are_allowed(client, origin):
+    """A page opened on 127.0.0.1 is a different origin from localhost; both work."""
+    response = await client.get("/health", headers={"Origin": origin})
+    assert response.headers.get("access-control-allow-origin") == origin

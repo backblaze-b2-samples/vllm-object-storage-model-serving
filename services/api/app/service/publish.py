@@ -157,7 +157,13 @@ def publish(
 
     temp = Path(tempfile.mkdtemp(prefix=f"{model}-{commit[:7]}-", dir=staging_root()))
     try:
-        local = hf_source.download(inspection.repo_id, commit, [f.path for f in selected], temp)
+        local = hf_source.download(
+            inspection.repo_id,
+            commit,
+            [f.path for f in selected],
+            temp,
+            on_progress=lambda b, n: report(bytes_done=min(b, bytes_total), files_done=n),
+        )
         entries: list[ManifestFile] = []
         for f in selected:
             path = local / f.path
@@ -171,7 +177,12 @@ def publish(
             done["bytes"] += n
             report(bytes_done=done["bytes"])
 
-        report(state="uploading", bytes_total=sum(e.size_bytes for e in entries))
+        report(
+            state="uploading",
+            files_done=0,
+            bytes_done=0,
+            bytes_total=sum(e.size_bytes for e in entries),
+        )
         for i, entry in enumerate(entries, start=1):
             model_store.upload_file(local / entry.path, mk.file_key(root, model, commit, entry.path), on_bytes)
             report(files_done=i)

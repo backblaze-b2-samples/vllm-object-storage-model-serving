@@ -46,18 +46,34 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+# GETs that read only in-process state or the local vLLM container, never B2:
+# the publish-job progress and the serving status/loader log the UI polls every
+# 1-3s while a publish or a vLLM start runs. They get their own, larger budget
+# so that polling cannot starve the B2-backed reads of the 'read' tier.
+_STATUS_PATHS = ("/serving", "/serving/logs", "/publish-jobs")
+
+
+def _is_status_read(request: Request) -> bool:
+    path = request.url.path.rstrip("/")
+    return request.method == "GET" and (
+        path in _STATUS_PATHS or path.startswith("/publish-jobs/")
+    )
+
+
 def _tier_and_limit(request: Request) -> tuple[str, int]:
     """Expensive/mutating requests get the tighter 'write' cap.
 
     `/detail` is a GET but downloads the whole object to recompute metadata, so
     it carries the same egress/cost-amplification risk as a download and shares
-    the tighter tier.
+    the tighter tier. Cheap status polls draw from the separate 'status' tier.
     """
     path = request.url.path
     if request.method in ("POST", "DELETE") or path.endswith(
         ("/download", "/preview", "/detail")
     ):
         return "write", settings.rate_limit_write_per_minute
+    if _is_status_read(request):
+        return "status", settings.rate_limit_status_per_minute
     return "read", settings.rate_limit_per_minute
 
 

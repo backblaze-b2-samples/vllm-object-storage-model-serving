@@ -107,3 +107,34 @@ def test_docker_platform_is_configurable(creds, monkeypatch, tmp_path):
     argv = calls[-1]
     assert argv[argv.index("--platform") + 1] == "linux/amd64"
     assert "linux/arm64" not in argv
+
+
+def test_docker_logs_merge_stdout_and_stderr_in_time_order(monkeypatch):
+    # vLLM's INFO lines go to stdout, torch warnings and the streamer bar to
+    # stderr: concatenating the streams put every stderr line last.
+    class Result:
+        stdout = (
+            "2026-11-28T18:46:17.688577588Z (APIServer pid=1) INFO banner\n"
+            "2026-11-28T18:46:32.917372040Z (APIServer pid=1) INFO Resolved architecture\n"
+        )
+        stderr = (
+            "2026-11-28T18:46:14.364157724Z W torch warning\n"
+            "2026-11-28T18:46:41.130085538Z Loading safetensors 0/272\n"
+            "2026-11-28T18:46:41.130085538Z \n"
+        )
+
+    calls = []
+
+    def fake_docker(*args, env=None, timeout=60):
+        calls.append(args)
+        return Result()
+
+    monkeypatch.setattr(vllm_runtime, "_docker", fake_docker)
+    lines = vllm_runtime.DockerRuntime().logs(4)
+    assert "--timestamps" in calls[0]
+    assert lines == [
+        "(APIServer pid=1) INFO banner",
+        "(APIServer pid=1) INFO Resolved architecture",
+        "Loading safetensors 0/272",
+        "",
+    ]

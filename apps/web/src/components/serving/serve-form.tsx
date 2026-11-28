@@ -1,11 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Play } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorState } from "@/components/ui/error-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -15,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useRevisions, useServing, useStartServing } from "@/lib/queries";
+import { PUBLISH_HREF } from "@/lib/publish-schema";
 import { shortRevision } from "@/lib/revision-format";
 import { formatDate } from "@/lib/utils";
 
@@ -24,7 +28,12 @@ import { formatDate } from "@/lib/utils";
  * one on the new s3:// prefix.
  */
 export function ServeForm() {
-  const { data: revisions = [] } = useRevisions();
+  const {
+    data: revisions = [],
+    isPending: revisionsPending,
+    error: revisionsError,
+    refetch: refetchRevisions,
+  } = useRevisions();
   const { data: serving } = useServing();
   const start = useStartServing();
   const complete = useMemo(() => revisions.filter((r) => r.complete), [revisions]);
@@ -60,9 +69,20 @@ export function ServeForm() {
         <CardTitle className="card-title">Serve or switch</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 p-5">
-        {complete.length === 0 ? (
+        {/* Error and loading come first: an unanswered or failed list is not
+            "no complete revisions" (it used to say so while the API was
+            unreachable, and flashed it on every load). */}
+        {revisionsError ? (
+          <ErrorState error={revisionsError} onRetry={() => refetchRevisions()} />
+        ) : revisionsPending ? (
+          <Skeleton className="h-20 w-full" />
+        ) : complete.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No complete revisions yet. Publish one on Model Revisions first.
+            No complete revisions yet.{" "}
+            <Link href={PUBLISH_HREF} className="text-primary underline-offset-4 hover:underline">
+              Publish one on Model Revisions
+            </Link>{" "}
+            first.
           </p>
         ) : (
           <>

@@ -35,13 +35,77 @@ export function isTransitionalServingState(state: string | null | undefined): bo
   return state === "starting";
 }
 
+/**
+ * Badge for a revision row/detail, from the LIVE serving status rather than the
+ * revision list's `is_serving` (which only says "selected" and is refreshed on
+ * a slower cadence): "Starting" (busy) while vLLM loads it, "Serving" only once
+ * it is ready, "Serving failed" after a failed start, nothing otherwise.
+ */
+export function revisionServingBadge(
+  serving: { state?: string | null; model?: string | null; revision?: string | null } | undefined,
+  model: string,
+  revision: string,
+): { label: string; variant: BadgeVariant; busy: boolean } | null {
+  if (!serving || serving.model !== model || serving.revision !== revision) return null;
+  switch (serving.state) {
+    case "ready":
+      return { label: "Serving", variant: "default", busy: false };
+    case "starting":
+      return { label: "Starting", variant: "secondary", busy: true };
+    case "failed":
+      return { label: "Serving failed", variant: "destructive", busy: false };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Loader-log lines that belong to the CURRENT serving session. A log response
+ * from another session (the previous one, still cached or in flight right
+ * after a switch) is ignored, so its progress never shows for the new session.
+ */
+export function currentSessionLines(
+  logs: { session_id?: string | null; lines: readonly string[] } | undefined,
+  sessionId: string | null | undefined,
+): readonly string[] | undefined {
+  if (!logs || !sessionId || logs.session_id !== sessionId) return undefined;
+  return logs.lines;
+}
+
 export const PUBLISH_DONE_STATES = ["succeeded", "failed"] as const;
 
 export function isPublishJobDone(state: string | null | undefined): boolean {
   return state === "succeeded" || state === "failed";
 }
 
-/** 0-100 progress for a publish job, by bytes uploaded. */
+type JobRef = { job_id: string; state: string };
+
+/**
+ * Jobs that were running in `previous` and are done in `next`: the moment to
+ * refresh the revision lists and tell the user. A job first seen already done
+ * (e.g. after a reload) is not "just finished".
+ */
+export function finishedPublishJobs<T extends JobRef>(
+  previous: readonly JobRef[] | undefined,
+  next: readonly T[],
+): T[] {
+  if (!previous) return [];
+  const wasRunning = new Set(
+    previous.filter((j) => !isPublishJobDone(j.state)).map((j) => j.job_id),
+  );
+  return next.filter((j) => wasRunning.has(j.job_id) && isPublishJobDone(j.state));
+}
+
+/** The running job publishing `model@revision`, if any (newest first wins). */
+export function activePublishJobFor<
+  T extends JobRef & { model: string; revision: string },
+>(jobs: readonly T[] | undefined, model: string, revision: string): T | undefined {
+  return (jobs ?? []).find(
+    (j) => j.model === model && j.revision === revision && !isPublishJobDone(j.state),
+  );
+}
+
+/** 0-100 progress for a publish job: bytes downloaded, then bytes uploaded. */
 export function publishProgress(job: {
   state: string;
   bytes_done: number;
@@ -50,6 +114,31 @@ export function publishProgress(job: {
   if (job.state === "succeeded") return 100;
   if (job.bytes_total <= 0) return 0;
   return Math.min(100, Math.round((job.bytes_done / job.bytes_total) * 100));
+}
+
+/**
+ * 0-100 progress across the whole publish, for compact displays (list rows,
+ * header chip) that show no stage name: download is the first half, upload the
+ * second; the stage-local `publishProgress` would drop from 100 back to 0.
+ */
+export function publishOverallProgress(job: {
+  state: string;
+  bytes_done: number;
+  bytes_total: number;
+}): number {
+  const stage = publishProgress(job) / 2;
+  switch (job.state) {
+    case "succeeded":
+      return 100;
+    case "downloading":
+      return Math.round(stage);
+    case "uploading":
+      return Math.min(99, Math.round(50 + stage));
+    case "verifying":
+      return 99;
+    default:
+      return 0;
+  }
 }
 
 const STATE_LABELS: Record<string, string> = {

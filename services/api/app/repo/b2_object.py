@@ -12,13 +12,14 @@ from app.config import settings
 from app.repo.b2_client import get_s3_client
 
 
-def get_object_bytes(key: str) -> bytes:
+def get_object_bytes(key: str, max_bytes: int | None = None) -> bytes:
     """Download an object's full body into memory.
 
     Buffers the whole object, so callers MUST size-guard before calling (see
     `service.files.get_file_detail`). Raises RuntimeError on any S3 failure,
     including a not-found object — callers that need to distinguish "missing"
-    should `head` first via `get_file_metadata`.
+    should `head` first via `get_file_metadata`. `max_bytes` reads only the
+    first N bytes (an HTTP Range request), for capped text previews.
 
     The streaming `.read()` stays inside the try: on a large object it can fail
     mid-stream with a BotoCoreError (e.g. ReadTimeoutError, ResponseStreamingError)
@@ -27,7 +28,8 @@ def get_object_bytes(key: str) -> bytes:
     """
     client = get_s3_client()
     try:
-        response = client.get_object(Bucket=settings.b2_bucket_name, Key=key)
+        extra = {"Range": f"bytes=0-{max_bytes - 1}"} if max_bytes else {}
+        response = client.get_object(Bucket=settings.b2_bucket_name, Key=key, **extra)
         return response["Body"].read()
     except (ClientError, BotoCoreError) as e:
         raise RuntimeError(f"B2 get_object failed for '{key}': {e}") from e

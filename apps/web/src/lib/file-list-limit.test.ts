@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   FILE_LIST_LIMIT,
+  FILE_LIST_MAX,
+  nextFileListLimit,
   fileListTruncationNotice,
 } from "@/lib/file-list-limit";
 
@@ -36,5 +38,13 @@ describe("fileListTruncationNotice", () => {
 
   it("matches the limit the API defaults to", () => {
     expect(FILE_LIST_LIMIT).toBe(100);
+  });
+});
+
+describe("nextFileListLimit", () => {
+  it("grows by one page up to the API maximum, then stops", () => {
+    expect(nextFileListLimit(100)).toBe(200);
+    expect(nextFileListLimit(950)).toBe(FILE_LIST_MAX);
+    expect(nextFileListLimit(FILE_LIST_MAX)).toBeNull();
   });
 });

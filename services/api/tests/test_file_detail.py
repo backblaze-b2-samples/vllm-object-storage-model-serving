@@ -114,3 +114,39 @@ def test_get_object_bytes_wraps_streaming_read_failure(monkeypatch):
 
     with pytest.raises(RuntimeError):
         b2_object.get_object_bytes("uploads/big.bin")
+
+
+@pytest.mark.asyncio
+async def test_text_preview_returns_capped_utf8(client, monkeypatch):
+    """`GET /files-by-key/text` reads only the first TEXT_PREVIEW_MAX_BYTES (a range read)."""
+    cap = files_service.TEXT_PREVIEW_MAX_BYTES
+    body = b'{"model": "smollm2"}' + b" " * (cap + 10)
+    calls: list[int | None] = []
+
+    def fake_get(key, max_bytes=None):
+        calls.append(max_bytes)
+        return body[:max_bytes] if max_bytes else body
+
+    monkeypatch.setattr(
+        files_service,
+        "get_file_metadata",
+        lambda key: _fake_metadata(key, content_type="application/json", size_bytes=len(body)),
+    )
+    monkeypatch.setattr(files_service, "get_object_bytes", fake_get)
+
+    resp = await client.get("/files-by-key/text", params={"key": "models/x/b2-manifest.json"})
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert calls == [cap]
+    assert data["text"].startswith('{"model": "smollm2"}')
+    assert len(data["text"]) == cap
+    assert data["truncated"] is True
+    assert data["size_bytes"] == len(body)
+
+
+@pytest.mark.asyncio
+async def test_text_preview_missing_object_is_404(client, monkeypatch):
+    monkeypatch.setattr(files_service, "get_file_metadata", lambda key: None)
+    resp = await client.get("/files-by-key/text", params={"key": "models/missing.json"})
+    assert resp.status_code == 404

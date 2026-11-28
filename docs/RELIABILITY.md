@@ -53,7 +53,7 @@ The download counter and the `/metrics` counters are **in-process, per replica**
 
 ## Rate Limiting
 
-- Per-IP fixed-window limiter (`app/runtime/ratelimit.py`); `RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_WRITE_PER_MINUTE` are the budgets. Rejected requests get `429` with a `Retry-After` header.
+- Per-IP fixed-window limiter (`app/runtime/ratelimit.py`); `RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_WRITE_PER_MINUTE` / `RATE_LIMIT_STATUS_PER_MINUTE` are the budgets. The status tier (default 600/min) covers only `GET /serving`, `/serving/logs` and `/publish-jobs[/{id}]`, which read in-process state and are what the UI polls every 1-2s during a publish or a vLLM start; on their own they would exceed the 120/min read budget and starve the B2-backed reads. Rejected requests get `429` with a `Retry-After` header.
 - Counters are in-process per replica; horizontal scaling needs a shared store (e.g. Redis) for a global limit.
 
 ## Graceful Degradation

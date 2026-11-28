@@ -212,6 +212,7 @@ still in step.
 | `GET /files-by-key/download` | `FileUrlResponse` | `fileByKeyDownload` |
 | `GET /files-by-key/metadata` | `FileMetadata` | `fileByKeyMetadata` |
 | `GET /files-by-key/preview` | `FileUrlResponse` | `fileByKeyPreview` |
+| `GET /files-by-key/text` | `TextPreview` | `fileByKeyText` |
 | `GET /files/{key}` | `FileMetadata` | `legacyFileMetadata` |
 | `GET /files/{key}/download` | `FileUrlResponse` | `legacyFileDownload` |
 | `GET /files/{key}/preview` | `FileUrlResponse` | `legacyFilePreview` |
@@ -221,6 +222,7 @@ still in step.
 | `GET /library` | `LibraryEntry[]` | `library` |
 | `GET /metrics` | — | _server-only_ |
 | `GET /models` | `ModelSummary[]` | `models` |
+| `GET /publish-jobs` | `PublishJob[]` | `publishJobs` |
 | `GET /publish-jobs/{job_id}` | `PublishJob` | `publishJob` |
 | `GET /revisions` | `RevisionSummary[]` | `revisions` |
 | `GET /revisions/{model}/{revision}` | `RevisionDetail` | `revisionDetail` |

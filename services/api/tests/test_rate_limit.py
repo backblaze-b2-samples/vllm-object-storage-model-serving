@@ -41,3 +41,40 @@ async def test_write_tier_has_separate_budget(client, monkeypatch):
     # Delete uses the (still-unspent) write tier, so it is not throttled.
     resp = await client.delete("/files-by-key", params={"key": "uploads/x.txt"})
     assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_status_polls_have_their_own_budget(client, monkeypatch):
+    # The UI polls publish-job progress and the serving status every 1-3s; those
+    # in-process reads must not spend the B2-backed read budget, nor be cut off
+    # by it.
+    monkeypatch.setattr(settings, "rate_limit_per_minute", 1)
+    monkeypatch.setattr(settings, "rate_limit_status_per_minute", 3)
+
+    await client.get("/health")
+    assert (await client.get("/health")).status_code == 429  # read budget spent
+
+    statuses = [(await client.get("/publish-jobs")).status_code for _ in range(2)]
+    statuses.append((await client.get("/serving")).status_code)
+    assert statuses == [200, 200, 200]
+    assert (await client.get("/serving")).status_code == 429  # status budget spent
+
+
+def test_only_status_gets_are_in_the_status_tier():
+    from starlette.requests import Request
+
+    from app.runtime.ratelimit import _tier_and_limit
+
+    def tier(method: str, path: str) -> str:
+        scope = {"type": "http", "method": method, "path": path, "headers": [], "query_string": b""}
+        return _tier_and_limit(Request(scope))[0]
+
+    assert tier("GET", "/serving") == "status"
+    assert tier("GET", "/serving/logs") == "status"
+    assert tier("GET", "/publish-jobs") == "status"
+    assert tier("GET", "/publish-jobs/abc123") == "status"
+    assert tier("POST", "/serving") == "write"
+    assert tier("DELETE", "/serving") == "write"
+    assert tier("GET", "/revisions") == "read"
+    assert tier("GET", "/health") == "read"
+    assert tier("GET", "/serving-other") == "read"

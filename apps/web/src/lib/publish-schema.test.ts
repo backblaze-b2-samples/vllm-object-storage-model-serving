@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { publishSchema, slugifyRepoId } from "@/lib/publish-schema";
+import {
+  PUBLISH_DEFAULTS,
+  alreadyPublishedRevision,
+  publishDefaults,
+  publishSchema,
+  slugifyRepoId,
+  unpublishedDemoCommit,
+} from "@/lib/publish-schema";
+import { DEMO_MODEL, DEMO_REVISIONS } from "@/lib/demo-revisions";
 
 const valid = {
   repo_id: "HuggingFaceTB/SmolLM2-135M-Instruct",
@@ -28,5 +36,37 @@ describe("publishSchema", () => {
 
   it("derives the same slug as the API", () => {
     expect(slugifyRepoId("HuggingFaceTB/SmolLM2-135M-Instruct")).toBe("smollm2-135m-instruct");
+  });
+});
+
+describe("PUBLISH_DEFAULTS", () => {
+  it("prefills a valid, publishable demo revision", () => {
+    expect(publishSchema.safeParse(PUBLISH_DEFAULTS).success).toBe(true);
+    expect(PUBLISH_DEFAULTS.repo_id).toBe("HuggingFaceTB/SmolLM2-135M-Instruct");
+  });
+});
+
+describe("already-published detection", () => {
+  const [A, B] = DEMO_REVISIONS;
+  const published = (commit: string, complete = true) => ({
+    model: DEMO_MODEL,
+    revision: commit,
+    complete,
+  });
+
+  it("matches a complete revision under the typed or derived model slug", () => {
+    const list = [published(A.commit)];
+    expect(alreadyPublishedRevision(list, { ...PUBLISH_DEFAULTS, model: "" })).toBe(list[0]);
+    expect(alreadyPublishedRevision(list, PUBLISH_DEFAULTS)).toBe(list[0]);
+    expect(alreadyPublishedRevision(list, { ...PUBLISH_DEFAULTS, model: "other" })).toBeUndefined();
+    expect(alreadyPublishedRevision([published(A.commit, false)], PUBLISH_DEFAULTS)).toBeUndefined();
+    expect(alreadyPublishedRevision(undefined, PUBLISH_DEFAULTS)).toBeUndefined();
+  });
+
+  it("prefills the first demo commit that is not published yet", () => {
+    expect(publishDefaults(undefined).revision).toBe(A.commit);
+    expect(publishDefaults([published(A.commit)]).revision).toBe(B.commit);
+    expect(unpublishedDemoCommit([published(A.commit), published(B.commit)])).toBeUndefined();
+    expect(publishDefaults([published(A.commit), published(B.commit)]).revision).toBe(A.commit);
   });
 });

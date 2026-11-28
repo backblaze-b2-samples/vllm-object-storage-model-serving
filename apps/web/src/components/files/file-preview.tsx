@@ -17,7 +17,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { FileMetadataPanel } from "@/components/files/file-metadata-panel";
 import { PreviewMedia } from "@/components/files/file-preview-media";
-import { useFileDetail, usePreviewUrl } from "@/lib/queries";
+import { useFileDetail, usePreviewUrl, useTextPreview } from "@/lib/queries";
+import { formatTextPreview, isTextPreviewable } from "@/lib/text-preview";
 import type { FileMetadata } from "@vllm-object-storage-model-serving/shared";
 
 interface FilePreviewProps {
@@ -89,6 +90,11 @@ export function FilePreview({
 
   const [detailsOpen, setDetailsOpen] = useState(false);
 
+  // JSON / text objects (manifests, configs, model cards) preview inline from
+  // the API's capped text read instead of "Preview not available".
+  const isText = isTextPreviewable(file?.content_type);
+  const textPreview = useTextPreview(file?.key, open && !!file && isText);
+
   // Collapse the disclosure when the dialog closes, so reopening (possibly for
   // a different file) starts collapsed and doesn't auto-trigger the heavier
   // detail fetch. Done in the close handler rather than an effect to avoid a
@@ -126,7 +132,40 @@ export function FilePreview({
         </DialogHeader>
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <div className="flex min-w-0 items-center justify-center overflow-hidden rounded-lg border bg-muted/30 min-h-[220px]">
-            {isLoading ? (
+            {isText ? (
+              textPreview.isPending ? (
+                <div className="w-full p-3" role="status" aria-label="Loading text preview">
+                  <Skeleton className="h-[min(55svh,400px)] min-h-[220px] w-full" />
+                </div>
+              ) : textPreview.data ? (
+                <div className="w-full self-stretch">
+                  <pre
+                    className="max-h-[min(55svh,400px)] overflow-auto whitespace-pre-wrap break-all p-3 text-left font-mono text-[11px] leading-relaxed"
+                    aria-label={`Contents of ${file.filename}`}
+                  >
+                    {formatTextPreview(
+                      textPreview.data.text,
+                      file.content_type,
+                      textPreview.data.truncated,
+                    )}
+                  </pre>
+                  {textPreview.data.truncated && (
+                    <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+                      Showing the first 64 KiB. Download the file to read all of it.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="max-w-sm p-8 text-center text-muted-foreground">
+                  <p className="text-sm font-medium text-foreground">Preview unavailable</p>
+                  <p className="mt-1 text-xs break-words">
+                    {textPreview.error instanceof Error
+                      ? textPreview.error.message
+                      : "The text could not be read."}
+                  </p>
+                </div>
+              )
+            ) : isLoading ? (
               <div
                 className="w-full p-3"
                 role="status"

@@ -16,7 +16,7 @@ from app.repo import (
     list_files,
     prewarm_listing,
 )
-from app.types import FileMetadata, FileMetadataDetail, UploadStats
+from app.types import FileMetadata, FileMetadataDetail, TextPreview, UploadStats
 from app.types.formatting import humanize_bytes
 from app.types.stats import DailyUploadCount
 
@@ -148,6 +148,28 @@ def get_file_detail(key: str) -> FileMetadataDetail:
         md5=hashlib.md5(data, usedforsecurity=False).hexdigest(),
         sha256=hashlib.sha256(data).hexdigest(),
         uploaded_at=metadata.uploaded_at,
+    )
+
+
+TEXT_PREVIEW_MAX_BYTES = 64 * 1024
+
+
+def get_text_preview(key: str) -> TextPreview:
+    """First `TEXT_PREVIEW_MAX_BYTES` of an object, decoded as UTF-8.
+
+    A ranged read, so a large object costs at most the cap in egress. Raises
+    FileKeyError or FileNotFoundServiceError like the other by-key reads.
+    """
+    validate_key(key)
+    metadata = get_file_metadata(key)
+    if not metadata:
+        raise FileNotFoundServiceError()
+    data = get_object_bytes(key, max_bytes=TEXT_PREVIEW_MAX_BYTES)[:TEXT_PREVIEW_MAX_BYTES]
+    return TextPreview(
+        key=key,
+        text=data.decode("utf-8", errors="replace"),
+        truncated=metadata.size_bytes > len(data),
+        size_bytes=metadata.size_bytes,
     )
 
 

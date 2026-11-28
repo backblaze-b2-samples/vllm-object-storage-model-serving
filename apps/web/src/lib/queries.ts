@@ -18,12 +18,13 @@ import {
   getLibrary,
   getModels,
   getPreviewUrl,
-  getPublishJob,
+  getPublishJobs,
   getRevision,
   getRevisions,
   getServerSettings,
   getServing,
   getServingLogs,
+  getTextPreview,
   getUploadActivity,
   inspectSource,
   publishRevision,
@@ -47,7 +48,11 @@ import type {
   SourceInspectRequest,
   VerifyResult,
 } from "@vllm-object-storage-model-serving/shared";
-import { isPublishJobDone, isTransitionalServingState } from "@/lib/revision-format";
+import {
+  finishedPublishJobs,
+  isPublishJobDone,
+  isTransitionalServingState,
+} from "@/lib/revision-format";
 import { qk } from "@/lib/generated/query-keys";
 
 // Query keys are GENERATED from the API contract (`pnpm gen:api`) and their
@@ -104,6 +109,17 @@ export function usePreviewUrl(key: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: qk.preview(key ?? ""),
     queryFn: () => getPreviewUrl(key as string),
+    enabled: enabled && !!key,
+    staleTime: 60_000,
+  });
+}
+
+// First 64 KiB of a text object (JSON manifests, READMEs, configs) for the
+// preview dialog. Only fetched while the dialog shows a text-like file.
+export function useTextPreview(key: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.textPreview(key ?? ""),
+    queryFn: () => getTextPreview(key as string),
     enabled: enabled && !!key,
     staleTime: 60_000,
   });
@@ -239,31 +255,52 @@ export function useInspectSource() {
   });
 }
 
+/** A finished publish changes what B2 holds: refresh every list built on it. */
+function invalidatePublishedData(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: qk.revisions() });
+  qc.invalidateQueries({ queryKey: qk.models() });
+  qc.invalidateQueries({ queryKey: [...qk.all, "library"] });
+}
+
 export function usePublishRevision() {
+  const qc = useQueryClient();
   return useMutation<PublishJob, ApiError, PublishRequest>({
     mutationFn: publishRevision,
+    // The jobs list starts polling as soon as it holds an active job.
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.publishJobs() }),
   });
 }
 
-/** Polls a publish job every second until it succeeds or fails. */
-export function usePublishJob(jobId: string | null) {
+/**
+ * Every publish job the API process remembers, newest first. Polls every
+ * second while any job is running (so the Revisions list, the header indicator
+ * and the publish dialog all follow it), and every 10s otherwise to notice a
+ * publish started elsewhere. When a job finishes, the revision lists refresh.
+ *
+ * This is the ONLY publish-progress poll: the dialog reads its job from this
+ * list (`usePublishJobFromList`) instead of polling `/publish-jobs/{id}` too,
+ * which doubled the request rate during a publish.
+ */
+export function usePublishJobs() {
   const qc = useQueryClient();
-  return useQuery<PublishJob, ApiError>({
-    queryKey: [...qk.publishJob(), jobId ?? ""],
+  return useQuery<PublishJob[], ApiError>({
+    queryKey: qk.publishJobs(),
     queryFn: async () => {
-      const job = await getPublishJob(jobId as string);
-      if (isPublishJobDone(job.state)) {
-        // A finished job changes what B2 holds: refresh every list built on it.
-        qc.invalidateQueries({ queryKey: qk.revisions() });
-        qc.invalidateQueries({ queryKey: qk.models() });
-        qc.invalidateQueries({ queryKey: [...qk.all, "library"] });
-      }
-      return job;
+      const previous = qc.getQueryData<PublishJob[]>(qk.publishJobs());
+      const jobs = await getPublishJobs();
+      if (finishedPublishJobs(previous, jobs).length > 0) invalidatePublishedData(qc);
+      return jobs;
     },
-    enabled: !!jobId,
+    staleTime: 0,
     refetchInterval: (query) =>
-      query.state.data && isPublishJobDone(query.state.data.state) ? false : 1_000,
+      (query.state.data ?? []).some((job) => !isPublishJobDone(job.state)) ? 1_000 : 10_000,
   });
+}
+
+/** One job from the shared jobs poll; `undefined` until the list includes it. */
+export function usePublishJobFromList(jobId: string | null) {
+  const jobs = usePublishJobs();
+  return { ...jobs, data: jobId ? jobs.data?.find((j) => j.job_id === jobId) : undefined };
 }
 
 export function useVerifyRevision() {
@@ -277,7 +314,16 @@ export function useDeleteRevision() {
   return useMutation({
     mutationFn: ({ model, revision, confirm }: { model: string; revision: string; confirm: string }) =>
       deleteRevision(model, revision, confirm),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.all }),
+    onSuccess: (_data, { model, revision }) => {
+      // Refresh everything except the deleted revision's own detail: the page
+      // showing it is about to navigate away, and refetching it only 404s.
+      const deleted = revisionDetailKey(model, revision);
+      qc.invalidateQueries({
+        queryKey: qk.all,
+        predicate: (q) =>
+          q.queryKey.length !== deleted.length || q.queryKey.some((part, i) => part !== deleted[i]),
+      });
+    },
   });
 }
 
@@ -298,6 +344,13 @@ function useServingMutation<TVars>(fn: (vars: TVars) => Promise<ServingStatus>) 
   return useMutation<ServingStatus, ApiError, TVars>({
     mutationFn: fn,
     onSuccess: (status) => {
+      // A start/switch/stop ends the previous session: drop its cached loader
+      // log so no surface keeps showing its lines or weight-loading progress.
+      qc.removeQueries({
+        // Partial key: every tail of qk.servingLogs(tail).
+        queryKey: [...qk.serving(), "logs"],
+        predicate: (q) => q.queryKey[q.queryKey.length - 1] !== (status.session_id ?? null),
+      });
       qc.setQueryData(qk.serving(), status);
       qc.invalidateQueries({ queryKey: qk.revisions() });
       qc.invalidateQueries({ queryKey: qk.health() });
@@ -313,13 +366,26 @@ export function useStopServing() {
   return useServingMutation<void>(() => stopServing());
 }
 
+/**
+ * Cache key for the loader log of one serving session. Keyed by session id so a
+ * switch (new session) starts from an empty log instead of showing the
+ * previous session's cached lines and "272/272 tensors loaded" for ~3s.
+ */
+export function servingLogsKey(tail: number, sessionId: string | null | undefined) {
+  return [...qk.servingLogs(tail), sessionId ?? null] as const;
+}
+
 export function useServingLogs(tail = 200, { enabled = true }: QueryGate = {}) {
   const serving = useServing();
+  const sessionId = serving.data?.session_id ?? null;
   return useQuery({
-    queryKey: qk.servingLogs(tail),
+    queryKey: servingLogsKey(tail, sessionId),
     queryFn: () => getServingLogs(tail),
     enabled,
-    refetchInterval: isTransitionalServingState(serving.data?.state) ? 3_000 : false,
+    // Same 2s cadence as the status poll while starting, so the startup steps
+    // and the first container lines show within seconds of a start or switch.
+    // Both endpoints are in the API's cheap 'status' rate-limit tier.
+    refetchInterval: isTransitionalServingState(serving.data?.state) ? 2_000 : false,
   });
 }
 

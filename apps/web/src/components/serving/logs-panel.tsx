@@ -4,12 +4,18 @@ import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useServingLogs } from "@/lib/queries";
+import { useServing, useServingLogs } from "@/lib/queries";
 
 /** Loader logs of the current session (credentials redacted by the API). */
 export function LogsPanel() {
-  const { data, refetch, isFetching } = useServingLogs(200);
+  const { data, error, refetch, isFetching } = useServingLogs(200);
+  const { data: serving } = useServing();
   const lines = data?.lines ?? [];
+  const empty = error
+    ? `Couldn't read the loader log: ${error.message}`
+    : serving?.state === "starting"
+      ? "Waiting for the first lines from the new vLLM container…"
+      : "No log for the current session.";
 
   return (
     <Card>
@@ -28,7 +34,12 @@ export function LogsPanel() {
       </CardHeader>
       <CardContent className="p-0">
         {lines.length === 0 ? (
-          <p className="p-5 text-sm text-muted-foreground">No log for the current session.</p>
+          <p
+            role={error ? "alert" : undefined}
+            className={`p-5 text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}
+          >
+            {empty}
+          </p>
         ) : (
           <pre
             className="max-h-96 overflow-auto p-5 text-[11px] leading-relaxed"

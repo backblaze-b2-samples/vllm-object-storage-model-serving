@@ -20,6 +20,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { CommandPalette } from "./command-palette";
+import { PublishActivity } from "./publish-activity";
+import { ServingActivity } from "./serving-activity";
 import { APP_NAME } from "@/lib/app-config";
 
 // Overrides for routes whose label differs from the derived segment
@@ -111,6 +113,8 @@ export function Header() {
       </button>
 
       <div className="ml-auto flex items-center gap-1">
+        <ServingActivity />
+        <PublishActivity />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

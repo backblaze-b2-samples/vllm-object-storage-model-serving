@@ -29,23 +29,31 @@ import {
   useDownloadUrl,
   useFileStats,
   useFiles,
+  useServerSettings,
 } from "@/lib/queries";
 import { buildFileTree, initialExpandedPaths } from "@/lib/file-tree";
 import {
   FILE_LIST_LIMIT,
   fileListTruncationNotice,
+  nextFileListLimit,
 } from "@/lib/file-list-limit";
 import { ancestorPaths, takePreviewKeyFromUrl } from "@/lib/preview-deep-link";
 import type { FileMetadata } from "@vllm-object-storage-model-serving/shared";
 
 export function FileBrowser() {
+  // Scope and size of the listing. In a shared bucket the newest 100 objects
+  // can all belong to other apps, so the models root must stay reachable: one
+  // click scopes the listing to it, and "Load more" raises the limit.
+  const [prefix, setPrefix] = useState("");
+  const [limit, setLimit] = useState(FILE_LIST_LIMIT);
+  const modelsRoot = useServerSettings().data?.models_root ?? "";
   const {
     data: files = [],
     isLoading,
     isFetching,
     error,
     refetch,
-  } = useFiles("", FILE_LIST_LIMIT);
+  } = useFiles(prefix, limit);
   // Only used to say how much of the bucket this page is *not* showing.
   const { data: stats } = useFileStats();
   const deleteMutation = useDeleteFile();
@@ -58,6 +66,11 @@ export function FileBrowser() {
   const [previewFile, setPreviewFile] = useState<FileMetadata | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<FileMetadata | null>(null);
+  const scopeTo = (next: string) => {
+    setPrefix(next);
+    setLimit(FILE_LIST_LIMIT);
+    setExpanded(new Set());
+  };
 
   const tree = useMemo(() => buildFileTree(files), [files]);
 
@@ -150,11 +163,13 @@ export function FileBrowser() {
     setPreviewOpen(true);
   };
 
+  // The bucket-wide total only describes an unscoped listing.
   const truncationNotice = fileListTruncationNotice(
     files.length,
-    stats?.total_files,
-    FILE_LIST_LIMIT,
+    prefix ? undefined : stats?.total_files,
+    limit,
   );
+  const moreLimit = truncationNotice ? nextFileListLimit(limit) : null;
 
   return (
     <>
@@ -162,6 +177,32 @@ export function FileBrowser() {
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 space-y-0">
           {/* Not "All Files": the endpoint returns the newest 100 objects. */}
           <CardTitle className="card-title">Recent Files</CardTitle>
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Listing scope"
+          >
+            <Button
+              variant={prefix === "" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-7 text-xs"
+              aria-pressed={prefix === ""}
+              onClick={() => scopeTo("")}
+            >
+              Whole bucket
+            </Button>
+            {modelsRoot && (
+              <Button
+                variant={prefix === modelsRoot ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 font-mono text-xs"
+                aria-pressed={prefix === modelsRoot}
+                onClick={() => scopeTo(modelsRoot)}
+              >
+                {modelsRoot}
+              </Button>
+            )}
+          </div>
           <Button
             variant="outline"
             size="sm"
@@ -199,7 +240,7 @@ export function FileBrowser() {
           ) : files.length === 0 ? (
             <EmptyState
               icon={FolderOpen}
-              title="This bucket is empty"
+              title={prefix ? `Nothing under ${prefix}` : "This bucket is empty"}
               description="Publish a model revision to see its files listed here."
               action={
                 <Button asChild size="sm">
@@ -219,6 +260,17 @@ export function FileBrowser() {
                   role="note"
                 >
                   {truncationNotice}
+                  {moreLimit && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="ml-1 h-auto p-0 text-xs"
+                      onClick={() => setLimit(moreLimit)}
+                      disabled={isFetching}
+                    >
+                      {isFetching ? "Loading…" : `Load ${moreLimit - limit} more`}
+                    </Button>
+                  )}
                 </p>
               )}
               {tree.map((node) => (

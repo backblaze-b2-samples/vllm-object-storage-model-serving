@@ -5,6 +5,7 @@ from app.types.files import (
     FileMetadata,
     FileMetadataDetail,
     FileUrlResponse,
+    TextPreview,
 )
 from app.types.health import HealthStatus
 from app.types.revisions import (
@@ -68,6 +69,7 @@ __all__ = [
     "SourceFile",
     "SourceInspectRequest",
     "SourceInspection",
+    "TextPreview",
     "UploadStats",
     "VerifyFile",
     "VerifyResult",

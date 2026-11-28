@@ -18,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { RevisionActions } from "@/components/revisions/revision-actions";
+import { RevisionServingBadge } from "@/components/revisions/serving-badge";
 import { useRevision } from "@/lib/queries";
 import { shortRevision } from "@/lib/revision-format";
 import { formatDate, humanizeBytes } from "@/lib/utils";
@@ -68,7 +69,7 @@ export default function RevisionDetailPage() {
               <CardContent className="space-y-3 p-5">
                 <Fact label="Status">
                   <span className="space-x-1">
-                    {r.is_serving && <Badge>Serving</Badge>}
+                    <RevisionServingBadge model={r.model} revision={r.revision} />
                     <Badge variant={r.complete ? "secondary" : "destructive"}>
                       {r.complete ? "Complete" : "Incomplete"}
                     </Badge>

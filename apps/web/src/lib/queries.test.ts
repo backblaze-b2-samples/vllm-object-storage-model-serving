@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it } from "vitest";
-import { dropDeletedFileFromCache, qk } from "@/lib/queries";
+import { dropDeletedFileFromCache, qk, servingLogsKey } from "@/lib/queries";
 import type { FileMetadata } from "@vllm-object-storage-model-serving/shared";
 
 function file(key: string): FileMetadata {
@@ -82,5 +82,13 @@ describe("dropDeletedFileFromCache", () => {
       dropDeletedFileFromCache(qc, "uploads/missing.txt"),
     ).not.toThrow();
     expect(qc.getQueryData(qk.files())).toBeUndefined();
+  });
+});
+
+describe("servingLogsKey", () => {
+  it("gives each serving session its own log cache entry under qk.serving()", () => {
+    expect(servingLogsKey(200, "old")).not.toEqual(servingLogsKey(200, "new"));
+    expect(servingLogsKey(200, "new").slice(0, qk.serving().length)).toEqual([...qk.serving()]);
+    expect(servingLogsKey(200, undefined).at(-1)).toBeNull();
   });
 });

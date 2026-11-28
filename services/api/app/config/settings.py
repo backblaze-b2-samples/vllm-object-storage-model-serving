@@ -46,9 +46,13 @@ class Settings(BaseSettings):
     # surface in production.
     enable_docs: bool = True
     # Explicit allowlist by default — covers Next on :3000 and the
-    # fallback :3001 it picks if 3000 is busy. Production deploys should
-    # override with the exact frontend origin.
-    api_cors_origins: str = "http://localhost:3000,http://localhost:3001"
+    # fallback :3001 it picks if 3000 is busy, under both loopback names
+    # (a page opened on 127.0.0.1 is a different origin from localhost).
+    # Production deploys should override with the exact frontend origin.
+    api_cors_origins: str = (
+        "http://localhost:3000,http://localhost:3001,"
+        "http://127.0.0.1:3000,http://127.0.0.1:3001"
+    )
     # Optional dev-only escape hatch: a regex that matches additional
     # allowed origins. Empty by default — set this to e.g.
     # `^http://localhost:\d+$` to accept any localhost port without
@@ -86,6 +90,10 @@ class Settings(BaseSettings):
     # Covers uploads, deletes, downloads and previews — kept generous enough
     # that a normal browsing/upload session doesn't trip it.
     rate_limit_write_per_minute: int = 60
+    # GET /serving, /serving/logs and /publish-jobs[/{id}] read in-process state
+    # (no B2 call) and are what the UI polls every 1-3s during a publish or a
+    # vLLM start; their own budget keeps that polling off the 'read' tier.
+    rate_limit_status_per_minute: int = 600
 
     # Small durable counters (downloads, etc). Relative paths resolve against
     # the repo root (see repo/counter.py). Point at a persistent volume in

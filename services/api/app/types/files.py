@@ -38,6 +38,15 @@ class FileMetadataDetail(ResponseModel):
     uploaded_at: datetime
 
 
+class TextPreview(ResponseModel):
+    """The first bytes of a text object (JSON, Markdown, plain text), size-capped."""
+
+    key: str
+    text: str = Field(description="UTF-8 decoded; undecodable bytes are replaced.")
+    truncated: bool = Field(description="True when the object is larger than the cap.")
+    size_bytes: int
+
+
 class FileUrlResponse(ResponseModel):
     """A short-lived presigned GET for downloading or previewing one object."""
 

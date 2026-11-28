@@ -301,6 +301,19 @@ export interface SourceInspection {
   revision: string;
 }
 
+/**
+ * The first bytes of a text object (JSON, Markdown, plain text),
+ * size-capped.
+ */
+export interface TextPreview {
+  key: string;
+  size_bytes: number;
+  /** UTF-8 decoded; undecodable bytes are replaced. */
+  text: string;
+  /** True when the object is larger than the cap. */
+  truncated: boolean;
+}
+
 /** Aggregate bucket figures behind the dashboard stat cards. */
 export interface UploadStats {
   total_downloads: number;

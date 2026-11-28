@@ -20,6 +20,7 @@ import type {
   ServingStatus,
   SourceInspection,
   SourceInspectRequest,
+  TextPreview,
   UploadStats,
   VerifyResult,
 } from "@vllm-object-storage-model-serving/shared";
@@ -226,6 +227,11 @@ export async function getFileDetail(key: string) {
   );
 }
 
+/** First 64 KiB of a text object (JSON, Markdown, plain text), decoded server-side. */
+export async function getTextPreview(key: string) {
+  return apiFetch<TextPreview>(`${API_CLIENT_ROUTES.fileByKeyText.path}?${fileKeyQuery(key)}`);
+}
+
 export async function getDownloadUrl(key: string) {
   return apiFetchWithLegacyFallback<FileUrlResponse>(
     `${API_CLIENT_ROUTES.fileByKeyDownload.path}?${fileKeyQuery(key)}`,
@@ -297,6 +303,10 @@ export async function inspectSource(body: SourceInspectRequest) {
 export async function publishRevision(body: PublishRequest) {
   const route = API_CLIENT_ROUTES.revisionPublish;
   return apiFetch<PublishJob>(route.path, jsonInit(route.method, body));
+}
+
+export async function getPublishJobs() {
+  return apiFetch<PublishJob[]>(API_CLIENT_ROUTES.publishJobs.path);
 }
 
 export async function getPublishJob(jobId: string) {

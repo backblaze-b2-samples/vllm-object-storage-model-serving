@@ -81,6 +81,13 @@ def publish_revision_endpoint(body: PublishRequest):
         raise _storage_error(e) from None
 
 
+@router.get("/publish-jobs", response_model=list[PublishJob])
+def list_publish_jobs_endpoint():
+    """Recent publish jobs of this API process, newest first, so any page can
+    pick a running publish back up after its dialog closed or the tab reloaded."""
+    return publish_jobs.list_jobs()
+
+
 @router.get("/publish-jobs/{job_id}", response_model=PublishJob, responses=error_responses(404))
 def publish_job_endpoint(job_id: str):
     try:

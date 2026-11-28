@@ -126,13 +126,19 @@ class FakeSource:
             files=[(p, len(d)) for p, d in self.files.items()],
         )
 
-    def download(self, repo_id: str, commit: str, paths: list[str], dest: Path) -> Path:
+    def download(
+        self, repo_id: str, commit: str, paths: list[str], dest: Path, on_progress=None
+    ) -> Path:
         self.dest = dest
-        for p in paths:
+        written = 0
+        for i, p in enumerate(paths, start=1):
             target = dest / p
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(self.files[p])
             self.downloaded.append(p)
+            written += len(self.files[p])
+            if on_progress:
+                on_progress(written, i)
         return dest
 
     def install(self, monkeypatch) -> "FakeSource":

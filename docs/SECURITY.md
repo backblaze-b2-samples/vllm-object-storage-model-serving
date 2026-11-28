@@ -37,7 +37,7 @@ Security principles and implementation for the vllm-object-storage-model-serving
 
 ## Rate Limiting
 
-- Per-IP fixed-window limiter (`app/runtime/ratelimit.py`), configurable via `RATE_LIMIT_PER_MINUTE` (reads) and `RATE_LIMIT_WRITE_PER_MINUTE` (uploads/deletes/downloads). Guards against DoS and Backblaze transaction/egress cost amplification on the unauthenticated endpoints.
+- Per-IP fixed-window limiter (`app/runtime/ratelimit.py`), configurable via `RATE_LIMIT_PER_MINUTE` (reads) and `RATE_LIMIT_WRITE_PER_MINUTE` (uploads/deletes/downloads), plus `RATE_LIMIT_STATUS_PER_MINUTE` for the in-process status polls (`GET /serving`, `/serving/logs`, `/publish-jobs`), which make no B2 call. Guards against DoS and Backblaze transaction/egress cost amplification on the unauthenticated endpoints.
 - In-process, per replica. Horizontal scaling needs a shared store (e.g. Redis) — see [RELIABILITY.md](RELIABILITY.md).
 
 ## File Key Validation

@@ -72,6 +72,13 @@ def get(job_id: str) -> PublishJob:
     return job
 
 
+def list_jobs() -> list[PublishJob]:
+    """Every job this process remembers, newest first (running ones included)."""
+    with _lock:
+        jobs = list(_jobs.values())
+    return sorted(jobs, key=lambda j: j.started_at, reverse=True)
+
+
 def _reset() -> None:
     with _lock:
         _jobs.clear()

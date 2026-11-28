@@ -66,6 +66,15 @@
         ]
       }
     },
+    "get /files-by-key/text": {
+      "route": "fileByKeyText",
+      "query": {
+        "name": "textPreview",
+        "segments": [
+          "text-preview"
+        ]
+      }
+    },
     "get /files-by-key/metadata": {
       "route": "fileByKeyMetadata"
     },
@@ -132,6 +141,16 @@
     },
     "delete /revisions/{model}/{revision}": {
       "route": "revisionDelete"
+    },
+    "get /publish-jobs": {
+      "route": "publishJobs",
+      "query": {
+        "name": "publishJobs",
+        "segments": [
+          "publish-jobs",
+          "list"
+        ]
+      }
     },
     "get /publish-jobs/{job_id}": {
       "route": "publishJob",

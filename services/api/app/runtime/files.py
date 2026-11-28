@@ -17,6 +17,7 @@ from app.service.files import (
     get_files,
     get_preview_url,
     get_stats,
+    get_text_preview,
     get_upload_activity,
     remove_file,
 )
@@ -26,6 +27,7 @@ from app.types import (
     FileMetadata,
     FileMetadataDetail,
     FileUrlResponse,
+    TextPreview,
     UploadStats,
 )
 
@@ -115,6 +117,19 @@ def download_file_by_key_endpoint(key: str):
 def preview_file_by_key_endpoint(key: str):
     """Return a presigned URL for inline preview. Does not count as a download."""
     return _file_url_response(key, preview=True)
+
+
+@router.get("/files-by-key/text", response_model=TextPreview)
+def text_preview_by_key_endpoint(key: str):
+    """The first 64 KiB of a text object (JSON, Markdown, plain text) for inline preview."""
+    try:
+        return get_text_preview(key)
+    except FileKeyError as e:
+        raise HTTPException(status_code=400, detail=e.detail) from None
+    except FileNotFoundServiceError as e:
+        raise HTTPException(status_code=404, detail=e.detail) from None
+    except RuntimeError:
+        raise HTTPException(status_code=502, detail="Failed to read file from storage") from None
 
 
 @router.get("/files-by-key/metadata", response_model=FileMetadata)
