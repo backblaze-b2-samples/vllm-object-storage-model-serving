@@ -1,6 +1,8 @@
 <!-- last_verified: 2026-08-12 -->
 # Vercel Delivery Contract
 
+> This app does not deploy to Vercel: model serving needs Docker or a GPU host. This runbook is kept as the starter kit's frozen reference.
+
 This is the canonical runbook for deploying this repository to Vercel. It
 records the supported topology without linking a local directory, creating a
 Vercel project, deploying code, or storing environment values in the
@@ -74,6 +76,7 @@ Set values in the Vercel Project and environment. Never put values in
 | `MODELS_ROOT` | Non-secret configuration | root of the model/revision prefixes; default models/. |
 | `SERVING_RUNTIME` | Non-secret configuration | docker (CPU container, default) or host (vllm serve on PATH, the CUDA path). |
 | `VLLM_IMAGE` | Non-secret configuration | vLLM CPU image tag built by make vllm-image. |
+| `VLLM_PLATFORM` | Non-secret configuration | docker run --platform; default linux/arm64, linux/amd64 only with vLLM's x86 CPU image on an AVX512 x86_64 host. |
 | `VLLM_PORT` | Non-secret configuration | host port of the vLLM OpenAI-compatible API; default 8001. |
 | `VLLM_CONTAINER_NAME` | Non-secret configuration | name of the single vLLM container. |
 | `VLLM_DTYPE` | Non-secret configuration | vLLM --dtype; default auto. |

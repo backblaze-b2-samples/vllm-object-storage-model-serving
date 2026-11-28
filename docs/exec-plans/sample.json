@@ -45,6 +45,7 @@
     { "name": "MODELS_ROOT", "required": false, "secret": false, "note": "root of the model/revision prefixes; default models/" },
     { "name": "SERVING_RUNTIME", "required": false, "secret": false, "note": "docker (CPU container, default) or host (vllm serve on PATH, the CUDA path)" },
     { "name": "VLLM_IMAGE", "required": false, "secret": false, "note": "vLLM CPU image tag built by make vllm-image" },
+    { "name": "VLLM_PLATFORM", "required": false, "secret": false, "note": "docker run --platform; default linux/arm64, linux/amd64 only with vLLM's x86 CPU image on an AVX512 x86_64 host" },
     { "name": "VLLM_PORT", "required": false, "secret": false, "note": "host port of the vLLM OpenAI-compatible API; default 8001" },
     { "name": "VLLM_CONTAINER_NAME", "required": false, "secret": false, "note": "name of the single vLLM container" },
     { "name": "VLLM_DTYPE", "required": false, "secret": false, "note": "vLLM --dtype; default auto" },

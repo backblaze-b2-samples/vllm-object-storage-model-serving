@@ -110,6 +110,10 @@ class Settings(BaseSettings):
     # host: `vllm serve` from PATH on a Linux CUDA host (vLLM picks the GPU).
     serving_runtime: str = "docker"
     vllm_image: str = "vllm-object-storage-model-serving/vllm-cpu:0.34.0"
+    # `docker run --platform` for the serving container. linux/arm64 is the
+    # validated image; linux/amd64 only with vLLM's x86 CPU image on an
+    # x86_64 host with AVX512 (never under emulation on a Mac).
+    vllm_platform: str = "linux/arm64"
     vllm_port: int = 8001
     vllm_container_name: str = "vllm-object-storage-model-serving"
     vllm_dtype: str = "auto"

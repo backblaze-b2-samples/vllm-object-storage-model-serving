@@ -1,7 +1,7 @@
 <!-- last_verified: 2026-07-27 -->
 # Design System
 
-The starter uses a GitHub Primer-flavored token palette with shadcn/ui
+This app uses a GitHub Primer-flavored token palette with shadcn/ui
 primitives. All tokens live in `apps/web/src/app/globals.css` and resolve via
 Tailwind v4's `@theme inline` block.
 

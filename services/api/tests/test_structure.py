@@ -82,6 +82,24 @@ def test_boto3_only_in_repo():
     assert violations == [], "boto3 boundary violations:\n" + "\n".join(violations)
 
 
+REPO_ONLY_MODULES = ("huggingface_hub", "httpx", "subprocess")
+
+
+def test_external_clients_only_in_repo():
+    """Hugging Face, HTTP and process clients stay behind app/repo/ adapters."""
+    violations = []
+    repo_dir = APP_ROOT / "repo"
+    for pyfile in _get_python_files(APP_ROOT):
+        if repo_dir in pyfile.parents:
+            continue
+        for imp in _get_imports(pyfile):
+            root = imp.split(".")[0]
+            if root in REPO_ONLY_MODULES:
+                rel = pyfile.relative_to(APP_ROOT.parent)
+                violations.append(f"{rel}: {root} imported outside repo/")
+    assert violations == [], "External client boundary violations:\n" + "\n".join(violations)
+
+
 def test_api_app_python_file_size_limit():
     """Verify authored Python under services/api/app stays within 300 lines."""
     violations = []

@@ -5,7 +5,8 @@ and puts the value in the docker CLI's own environment, which `docker run`
 forwards into the container. The host runtime hands the same mapping to the
 child process environment.
 
-`docker` (default) runs the pinned linux/arm64 CPU image, the validated path.
+`docker` (default) runs the pinned CPU image on `VLLM_PLATFORM` (default
+linux/arm64, the validated path).
 `host` runs `vllm` from PATH, the documented CUDA path on a Linux GPU host.
 """
 
@@ -67,7 +68,7 @@ class DockerRuntime:
         """`docker run -d` one container. Values of `env` never reach argv."""
         self.stop()
         cmd = [
-            "run", "-d", "--platform", "linux/arm64", "--name", self.container,
+            "run", "-d", "--platform", settings.vllm_platform, "--name", self.container,
             "-p", f"127.0.0.1:{settings.vllm_port}:{_CONTAINER_PORT}",
             # vLLM's engine allocates a ~160 MiB shared-memory ring buffer;
             # Docker's 64 MiB /dev/shm default fails startup (trial finding).

@@ -86,3 +86,24 @@ def test_docker_run_passes_secret_names_only(creds, monkeypatch, tmp_path):
 def test_unknown_runtime_rejected():
     with pytest.raises(ValueError):
         vllm_runtime.make_runtime("kubernetes")
+
+
+def test_docker_platform_is_configurable(creds, monkeypatch, tmp_path):
+    calls = []
+
+    class Done:
+        returncode = 0
+        stdout = stderr = ""
+
+    def fake_docker(*args, env=None, timeout=60):
+        calls.append(list(args))
+        return Done()
+
+    monkeypatch.setattr(vllm_runtime, "_docker", fake_docker)
+    monkeypatch.setattr(settings, "vllm_platform", "linux/amd64")
+    vllm_runtime.DockerRuntime().start(
+        serving_env.vllm_args(URI, "m"), serving_env.loader_env(), {}, tmp_path
+    )
+    argv = calls[-1]
+    assert argv[argv.index("--platform") + 1] == "linux/amd64"
+    assert "linux/arm64" not in argv

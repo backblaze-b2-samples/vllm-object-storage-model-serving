@@ -1,6 +1,8 @@
 <!-- last_verified: 2026-08-13 -->
 # Railway Delivery Contract
 
+> This app does not deploy to Railway: model serving needs Docker or a GPU host. This runbook is kept as the starter kit's frozen reference.
+
 This is the canonical runbook for Railway. It records the intended deployment
 topology without creating a Railway project, deploying code, or storing
 environment values in the repository. An authorized human performs every
@@ -68,6 +70,7 @@ them in a config file, commit, issue, PR, terminal transcript, or screenshot.
 | API | `MODELS_ROOT` | Non-secret configuration | root of the model/revision prefixes; default models/. |
 | API | `SERVING_RUNTIME` | Non-secret configuration | docker (CPU container, default) or host (vllm serve on PATH, the CUDA path). |
 | API | `VLLM_IMAGE` | Non-secret configuration | vLLM CPU image tag built by make vllm-image. |
+| API | `VLLM_PLATFORM` | Non-secret configuration | docker run --platform; default linux/arm64, linux/amd64 only with vLLM's x86 CPU image on an AVX512 x86_64 host. |
 | API | `VLLM_PORT` | Non-secret configuration | host port of the vLLM OpenAI-compatible API; default 8001. |
 | API | `VLLM_CONTAINER_NAME` | Non-secret configuration | name of the single vLLM container. |
 | API | `VLLM_DTYPE` | Non-secret configuration | vLLM --dtype; default auto. |

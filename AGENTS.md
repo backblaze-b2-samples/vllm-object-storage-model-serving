@@ -76,6 +76,7 @@ These pieces are shared scaffolding rather than app-specific code: keep them, an
 |------|-------------|
 | No backward imports | `tests/test_structure.py::test_no_backward_imports` |
 | No boto3 outside repo/ | `tests/test_structure.py::test_boto3_only_in_repo` |
+| No `huggingface_hub`, `httpx` or `subprocess` outside app/repo/ | `tests/test_structure.py::test_external_clients_only_in_repo` |
 | Backend app Python file size < 300 lines | `tests/test_structure.py::test_api_app_python_file_size_limit` |
 | All layers exist | `tests/test_structure.py::test_all_layers_exist` |
 | No bare print() | `ruff` rule T20 |

@@ -76,8 +76,8 @@ process environment, never in argv or logs.
 
 - **Docker** running natively, with at least 4 GiB of memory for the VM:
   Docker Desktop or Colima on Apple silicon, or Docker on a Linux arm64 host
-  (Graviton). The image is `linux/arm64`; do not run it under x86 emulation.
-  For a Linux x86_64 or CUDA host, see [CUDA deployment](#cuda-deployment).
+  (Graviton). The image is `linux/arm64`; never run it under x86 emulation on
+  a Mac. For a Linux x86_64 or CUDA host, see [CUDA deployment](#cuda-deployment).
 - Node.js >= 20, pnpm >= 10, Python 3.12.
 - A **[Backblaze B2 account](https://www.backblaze.com/sign-up/ai-cloud-storage?utm_source=github&utm_medium=referral&utm_campaign=ai_artifacts&utm_content=b2ai-vllm-model-serving)**, one bucket and two application keys:
   an upload key (Read and Write) and a serving key (Read Only, same bucket).
@@ -213,7 +213,10 @@ arguments and loader environment; vLLM selects the GPU itself. Device rule: CPU
 by default, CUDA when the host runtime has a GPU. Apple MPS is not a vLLM
 backend, so the Mac path is CPU in Docker. The CUDA path is documented, not
 validated by this sample's runs. Without a GPU and without an arm64 machine,
-use a Linux x86_64 CPU host with AVX512 and vLLM's own x86 CPU image.
+use a Linux x86_64 CPU host with AVX512: point `VLLM_IMAGE` at an image built
+from vLLM's own x86 CPU image and set `VLLM_PLATFORM=linux/amd64`, or install
+vLLM on the host and use `SERVING_RUNTIME=host`. Never run either image under
+emulation on a Mac. Image details: [services/vllm/README.md](services/vllm/README.md).
 
 ## Model revisions and licenses
 
@@ -299,8 +302,9 @@ browser. `pnpm verify:full` adds Playwright. Full reference:
 _This app does not ship a one-click deploy button._
 <!-- gen:end readme-deploy-button -->
 
-There is no serverless target: serving needs Docker or a GPU host, so the
-kit's Vercel and Railway configs were removed. Run it locally, or on a GPU host
+There is no serverless target: serving needs Docker or a GPU host, so this
+app has no deployment target. `infra/vercel/` and `infra/railway/` remain only
+as the starter kit's frozen reference runbooks. Run it locally, or on a GPU host
 as in [CUDA deployment](#cuda-deployment). The API has no authentication; keep
 it on localhost or a private network.
 
@@ -328,6 +332,14 @@ it on localhost or a private network.
 - [b2-model-training-reference-architectures](https://github.com/backblaze-b2-samples/b2-model-training-reference-architectures):
   training data streaming, checkpointing and model registration on B2; this
   sample covers the serving end of that lifecycle.
+- [hf-cache-sync](https://github.com/backblaze-b2-samples/hf-cache-sync):
+  syncs a local Hugging Face cache with B2, a complement for tools that read
+  from the cache rather than from `s3://`.
+
+When your clients expect the Hugging Face Hub API (they call
+`from_pretrained` or `snapshot_download` and cannot take an `s3://` path), a
+Hub-compatible mirror reached through `HF_ENDPOINT` fits better than loading
+directly from S3 as this sample does.
 
 ## FAQ
 

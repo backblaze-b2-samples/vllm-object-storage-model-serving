@@ -125,7 +125,7 @@ export function PublishDialog() {
                     <FormLabel>Revision</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="a 40-character commit"
+                        placeholder="5a33ba103645800d7b3790c4448546c1b73efc71"
                         className="font-mono"
                         {...field}
                       />
