@@ -56,5 +56,11 @@
   ],
   "attribution_token": "b2ai-vllm-model-serving",
   "repo": { "org": "backblaze-b2-samples", "name": "vllm-object-storage-model-serving" },
-  "screenshots": []
+  "screenshots": [
+    {"path": "docs/images/dashboard.png", "alt": "Dashboard with model, revision and stored-bytes metrics, serving state, recent revisions and the last prompt", "caption": "**Dashboard** — models, revisions and bytes stored on B2, the serving state, recent revisions and the last prompt with the revision that answered."},
+    {"path": "docs/images/model-revisions.png", "alt": "Model Revisions table listing two pinned SmolLM2 revisions, one serving", "caption": "**Model Revisions** — every pinned revision under its own B2 prefix, with size, license, publish time and which one vLLM is serving."},
+    {"path": "docs/images/revision-detail.png", "alt": "Revision detail with source commit, S3 URI, per-file SHA-256 checksums and the b2-manifest.json", "caption": "**Revision detail** — one revision's source commit, `s3://` prefix, per-file SHA-256 checksums and manifest, with serve, verify and delete actions."},
+    {"path": "docs/images/serving.png", "alt": "Serving page with a ready vLLM server, the prompt playground answer and the loader log", "caption": "**Serving** — a ready vLLM server streaming weights from the B2 prefix, the revision switcher, a prompt answered by the named revision, and the loader log."},
+    {"path": "docs/images/library.png", "alt": "Library listing every object of two revisions grouped by model and revision", "caption": "**Library** — every object under the models root, grouped by model and revision and tagged as weights, tokenizer, config, license or manifest."}
+  ]
 }

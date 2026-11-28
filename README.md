@@ -23,7 +23,27 @@ app's own features instead of rebuilding the same shell. Storage is
 <!-- gen:end readme-header -->
 
 <!-- gen:begin readme-screenshots -->
+## What it looks like
 
+**Dashboard** — models, revisions and bytes stored on B2, the serving state, recent revisions and the last prompt with the revision that answered.
+
+![Dashboard with model, revision and stored-bytes metrics, serving state, recent revisions and the last prompt](docs/images/dashboard.png)
+
+**Model Revisions** — every pinned revision under its own B2 prefix, with size, license, publish time and which one vLLM is serving.
+
+![Model Revisions table listing two pinned SmolLM2 revisions, one serving](docs/images/model-revisions.png)
+
+**Revision detail** — one revision's source commit, `s3://` prefix, per-file SHA-256 checksums and manifest, with serve, verify and delete actions.
+
+![Revision detail with source commit, S3 URI, per-file SHA-256 checksums and the b2-manifest.json](docs/images/revision-detail.png)
+
+**Serving** — a ready vLLM server streaming weights from the B2 prefix, the revision switcher, a prompt answered by the named revision, and the loader log.
+
+![Serving page with a ready vLLM server, the prompt playground answer and the loader log](docs/images/serving.png)
+
+**Library** — every object under the models root, grouped by model and revision and tagged as weights, tokenizer, config, license or manifest.
+
+![Library listing every object of two revisions grouped by model and revision](docs/images/library.png)
 <!-- gen:end readme-screenshots -->
 
 ## What it shows
