@@ -359,7 +359,11 @@ it on localhost or a private network.
 When your clients expect the Hugging Face Hub API (they call
 `from_pretrained` or `snapshot_download` and cannot take an `s3://` path), a
 Hub-compatible mirror reached through `HF_ENDPOINT` fits better than loading
-directly from S3 as this sample does.
+directly from S3 as this sample does. See
+[b2-hf-model-mirror](https://github.com/backblaze-b2-samples/b2-hf-model-mirror),
+which serves pinned Hugging Face model revisions from B2 behind a Hub-compatible
+endpoint, so `huggingface_hub`, Transformers or vLLM download through
+`HF_ENDPOINT`.
 
 ## FAQ
 
