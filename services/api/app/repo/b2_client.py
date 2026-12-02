@@ -53,7 +53,7 @@ def _build_client(key_id: str, key: str, read_timeout: int = 30):
         config=Config(
             connect_timeout=5,
             read_timeout=read_timeout,
-            retries={"mode": "standard", "total_max_attempts": 3},
+            retries={"mode": "standard", "total_max_attempts": 5},
             signature_version="s3v4",
             user_agent_extra="b2ai-vllm-model-serving",
         ),

@@ -6,7 +6,7 @@ Reliability expectations and practices for this project.
 ## Health Checks
 
 - `GET /health` reports B2 connectivity (`healthy`/`degraded`), the serving state and whether Docker answers; it is always HTTP 200, so read the fields
-- The B2 client bounds connections to 5s, reads to 30s (60s for the read client) and retries to 3 attempts. Normal tests deny network access; real connectivity is opt-in (`RUN_LIVE_B2_TESTS=1 pnpm test:live:b2`, `make test`)
+- The B2 client bounds connections to 5s and reads to 30s (60s for the read client), with up to 5 total attempts per request in standard retry mode. Each multipart upload part retries independently, giving transient B2 errors more chances to clear before a single part exhausts its attempts and aborts the whole publish. Rerunning is safe because the manifest is written last. Normal tests deny network access. Real connectivity is opt-in (`RUN_LIVE_B2_TESTS=1 pnpm test:live:b2`, `make test`)
 
 ## Manifest-last publishing
 
