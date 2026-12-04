@@ -34,7 +34,7 @@
     "selftest": "cd services/api && .venv/bin/python -m pytest live_tests/test_selftest_vllm_serving.py -m selftest -s"
   },
   "devDependencies": {
-    "concurrently": "^9.2.5"
+    "concurrently": "^10.0.7"
   },
   "engines": {
     "node": ">=20",
